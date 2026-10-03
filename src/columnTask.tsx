@@ -30,6 +30,8 @@ export default function ColumnTask({id, name, parentId, isDone, columnIndex, tas
 
   return (
     <div 
+      className="columnTask"
+      title={name}
       style={{backgroundColor: activePath.includes(id) ? "lightBlue" : "white"}}
       onClick={()=>handleSelect()}>
         {id}: {name}

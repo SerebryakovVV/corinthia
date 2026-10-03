@@ -142,7 +142,7 @@ pub fn move_task(
 pub fn delete_task(
     db: tauri::State<DbConnection>, 
     task_id: i64,
-    parent_id: i64,
+    parent_id: Option<i64>,
     position: i64
 ) -> Result<(), String> 
 {
@@ -151,8 +151,8 @@ pub fn delete_task(
     tx.execute(
         "update tasks 
          set position = position - 1 
-         where parent_id = ?1 and position > ?2",
-        [parent_id, position])
+         where parent_id is ?1 and position > ?2",
+        rusqlite::params![parent_id, position])
         .map_err(|e| e.to_string())?;
     tx.execute(
         "delete from tasks 
