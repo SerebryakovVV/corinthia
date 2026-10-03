@@ -3,14 +3,27 @@ import { useMainStore } from "./store"
 
 
 export default function ColumnAddTaskButton({columnIndex}: {columnIndex: number}) {
-  const setSidebarState = useMainStore(state => state.setSidebarState)
+  const setIsAdding = useMainStore(state => state.setIsAdding)
   const setNewTaskParentId = useMainStore(state => state.setNewTaskParentId)
+  const setNewTaskParentName = useMainStore(state => state.setNewTaskParentName)
   const activePath = useMainStore(state => state.activePath)
 
 
+  const tasks = useMainStore(state => state.tasks)
+
+
   const handleClick = () => {
-    setSidebarState("add");
-    setNewTaskParentId(activePath[columnIndex]);
+
+    let parentId: null | number = null;
+    let parentName = "Root";
+    if (columnIndex !== 0) {
+      parentId = activePath[columnIndex];
+      parentName = tasks[columnIndex-1].filter((task)=>task.id === parentId)[0].name
+    }
+
+    setIsAdding(true);
+    setNewTaskParentId(parentId);   // i need name too, so first we check if the parent is root, then if not, we get id, and check previous column for item with that id, use tasks main array
+    setNewTaskParentName(parentName);
   }
 
   return(

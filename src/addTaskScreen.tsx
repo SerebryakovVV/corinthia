@@ -14,7 +14,8 @@ export default function AddTaskScreen() {
   const [formDescription, setFormDescription] = useState("");
 
   const newTaskParentId = useMainStore(state => state.newTaskParentId)
-  const setSidebarState = useMainStore(state => state.setSidebarState)
+  const newTaskParentName = useMainStore(state => state.newTaskParentName)
+  const setIsAdding = useMainStore(state => state.setIsAdding)
   const setTasksChangeBeenHandled = useMainStore(state => state.setTasksChangeBeenHandled)
 
   const handleAdd = async () => {
@@ -24,7 +25,7 @@ export default function AddTaskScreen() {
         description: formDescription, 
         parentId: newTaskParentId,
         deadline: null})
-      setSidebarState("active_task")
+      setIsAdding(false)
       setTasksChangeBeenHandled(false)
     } catch (e) {
       console.log(e)
@@ -33,7 +34,8 @@ export default function AddTaskScreen() {
 
   return(
     <div>
-      <div>ParentId: {newTaskParentId}</div>
+      <div>Adding to <i>{newTaskParentName}</i></div>
+      <div>with ParentId: {newTaskParentId ? newTaskParentId : "null"}</div>
       <div>// make it so clicking on a task sets the newTaskParentId</div>
       <input
         type="text" 

@@ -15,7 +15,7 @@ export type Task = {
 
 type ActivePath = (number | null)[]
 
-type SidebarStates = "active_task" | "add" | "deadlines" | "books" | "search"
+type SidebarTab = "active_task" | "deadlines" | "repeating_tasks" | "books" | "search"
 
 export type DbPath = {
   id: number,
@@ -28,16 +28,20 @@ type mainStoreType = {
   tasks: Task[][],
   activePath: ActivePath,   
   savedPaths: DbPath[],
-  sidebarState: SidebarStates,
+  sidebarTabState: SidebarTab,
   newTaskParentId: number | null,
+  newTaskParentName: string,
   tasksChangeBeenHandled: boolean,
+  isAdding: boolean,
+  setIsAdding: (isAdding: boolean) => void,
   setTasks: (tasks: Task[][]) => void,
   setActivePath: (activePath: ActivePath) => void,
   setSavedPaths: (savedPaths: DbPath[]) => void,
   updateActiveTask: (updates: Partial<Task>) => void,
   setActiveTask: (activeTask: Task | null) => void,
-  setSidebarState: (sidebarState: SidebarStates) => void
-  setNewTaskParentId: (newTaskParentId: number | null) => void
+  setSidebarTabState: (sidebarTabState: SidebarTab) => void,
+  setNewTaskParentId: (newTaskParentId: number | null) => void,
+  setNewTaskParentName: (newTaskParentName: string) => void,
   setTasksChangeBeenHandled: (tasksChangeBeenHandled: boolean) => void,
 }
 
@@ -47,9 +51,12 @@ export const useMainStore = create<mainStoreType>((set) => ({
   tasks: [[]],
   activePath: [null],
   savedPaths: [],
-  sidebarState: "active_task",
+  sidebarTabState: "active_task",
   newTaskParentId: null,
+  newTaskParentName: "",
   tasksChangeBeenHandled: true,
+  isAdding: false,
+  setIsAdding: isAdding => set({isAdding}),
   setTasks: tasks => set({tasks}),
   setActivePath: activePath => set({activePath}),
   setSavedPaths: savedPaths => set({savedPaths}),
@@ -60,8 +67,9 @@ export const useMainStore = create<mainStoreType>((set) => ({
             : null
     })),
   setActiveTask: activeTask => set({activeTask}),
-  setSidebarState: sidebarState => set({sidebarState}),
+  setSidebarTabState: sidebarTabState => set({sidebarTabState}),
   setNewTaskParentId: newTaskParentId => set({newTaskParentId}),
+  setNewTaskParentName: newTaskParentName => set({newTaskParentName}),
   setTasksChangeBeenHandled: tasksChangeBeenHandled => set({tasksChangeBeenHandled}),
 }))
 

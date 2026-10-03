@@ -16,13 +16,15 @@ export default function ColumnTask({id, name, parentId, isDone, columnIndex, tas
   const activePath = useMainStore(state => state.activePath)
   const setActivePath = useMainStore(state => state.setActivePath)
   const setActiveTask = useMainStore(state => state.setActiveTask)
-  const setSidebarState = useMainStore(state => state.setSidebarState)
+  const setIsAdding = useMainStore(state => state.setIsAdding)
+  const setSidebarTabState = useMainStore(state => state.setSidebarTabState)
   
   const handleSelect = async () => {
     try {
       setActiveTask(tasks[columnIndex][taskIndex]);
       setActivePath([...activePath.slice(0, columnIndex+1), id]);
-      setSidebarState("active_task");
+      setIsAdding(false)
+      setSidebarTabState("active_task");
     } catch(e) {
       console.log(e);
     }
