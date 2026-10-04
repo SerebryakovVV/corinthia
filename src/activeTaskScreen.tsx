@@ -31,7 +31,9 @@ export default function ActiveTaskScreen() {
       ? <div>
           <div>Name: {activeTask.name}</div>
           <div>Description: {activeTask.description}</div>
-          <div>Deadline: {activeTask.deadline}</div>
+          <div>Deadline: {activeTask.deadline === null
+            ? "None"
+            : new Date(activeTask.deadline * 1000).toLocaleString()}</div>
           <div>IsDone: {activeTask.isDone}</div>
           <div>createdAt: {activeTask.createdAt}</div>
           <div>id: {activeTask.id}</div>

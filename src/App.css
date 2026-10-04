@@ -84,13 +84,15 @@ html, body {
   box-sizing: border-box;
 }
 
-#searchScreen ul {
+#searchScreen ul,
+#deadlinesScreen ul {
   list-style: none;
   margin: 0;
   padding: 0;
 }
 
-#searchScreen button {
+#searchScreen button,
+#deadlinesScreen button {
   display: block;
   width: 100%;
   text-align: left;

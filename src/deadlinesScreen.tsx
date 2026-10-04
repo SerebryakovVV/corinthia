@@ -1,5 +1,48 @@
+import { invoke } from "@tauri-apps/api/core";
+import { useEffect, useState } from "react";
+import { Task, useMainStore } from "./store";
+
 export default function DeadlinesScreen() {
+  const [tasks, setTasks] = useState<Task[]>([])
+  const [error, setError] = useState<string | null>(null)
+  const setActiveTask = useMainStore(state => state.setActiveTask)
+  const setSidebarTabState = useMainStore(state => state.setSidebarTabState)
+
+  useEffect(() => {
+    let cancelled = false
+    const loadTasks = async () => {
+      try {
+        const results = await invoke<Task[]>("get_tasks_with_deadlines")
+        if (!cancelled) setTasks(results)
+      } catch (e) {
+        if (!cancelled) setError(String(e))
+      }
+    }
+
+    loadTasks()
+    return () => { cancelled = true }
+  }, [])
+
+  const handleSelect = (task: Task) => {
+    setActiveTask(task)
+    setSidebarTabState("active_task")
+  }
+
   return(
-    <div>deadlines</div>
+    <div id="deadlinesScreen">
+      {error && <div role="alert">{error}</div>}
+      <ul>
+        {tasks.map(task => (
+          <li key={task.id}>
+            <button type="button" onClick={() => handleSelect(task)}>
+              {task.name}
+              {task.deadline !== null && (
+                <div>{new Date(task.deadline * 1000).toLocaleString()}</div>
+              )}
+            </button>
+          </li>
+        ))}
+      </ul>
+    </div>
   )
 }
