@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useState } from "react";
 import { Task, useMainStore } from "./store";
+import { formatDeadline } from "./formatDeadline";
 
 export default function DeadlinesScreen() {
   const [tasks, setTasks] = useState<Task[]>([])
@@ -37,7 +38,7 @@ export default function DeadlinesScreen() {
             <button type="button" onClick={() => handleSelect(task)}>
               {task.name}
               {task.deadline !== null && (
-                <div>{new Date(task.deadline * 1000).toLocaleString()}</div>
+                <div>{formatDeadline(task.deadline)}</div>
               )}
             </button>
           </li>

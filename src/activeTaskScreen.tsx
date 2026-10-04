@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { formatDeadline } from "./formatDeadline"
 import { useMainStore } from "./store"
 
 export default function ActiveTaskScreen() {
@@ -33,7 +34,7 @@ export default function ActiveTaskScreen() {
           <div>Description: {activeTask.description}</div>
           <div>Deadline: {activeTask.deadline === null
             ? "None"
-            : new Date(activeTask.deadline * 1000).toLocaleString()}</div>
+            : formatDeadline(activeTask.deadline)}</div>
           <div>IsDone: {activeTask.isDone}</div>
           <div>createdAt: {activeTask.createdAt}</div>
           <div>id: {activeTask.id}</div>
