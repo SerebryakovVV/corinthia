@@ -199,6 +199,47 @@ pub fn get_tasks_by_parent_id(
 
 
 #[tauri::command]
+pub fn search_tasks(
+    db: tauri::State<DbConnection>,
+    query: String
+) -> Result<Vec<Task>, String>
+{
+    if query.trim().is_empty() {
+        return Ok(Vec::new());
+    }
+    let connection = db.0.lock().unwrap();
+    let search_pattern = format!("%{}%", query
+        .replace('\\', "\\\\")
+        .replace('%', "\\%")
+        .replace('_', "\\_"));
+    let sql_string =
+        "select id, name, description, parent_id, deadline, is_done, created_at, position
+         from tasks
+         where name like ?1 escape '\\'
+         order by name, id";
+    let mut statement =
+        connection
+        .prepare(sql_string)
+        .map_err(|e| e.to_string())?;
+    let tasks = statement.query_map([search_pattern], |row| {
+         Ok(Task {
+                id: row.get(0)?,
+                name: row.get(1)?,
+                description: row.get(2)?,
+                parent_id: row.get(3)?,
+                deadline: row.get(4)?,
+                is_done: row.get(5)?,
+                created_at: row.get(6)?,
+                position: row.get(7)?,
+            })
+    }).map_err(|e| e.to_string())?
+      .collect::<rusqlite::Result<Vec<Task>>>()
+      .map_err(|e| e.to_string())?;
+    Ok(tasks)
+}
+
+
+#[tauri::command]
 pub fn add_task(
     db: tauri::State<DbConnection>, 
     name: String,

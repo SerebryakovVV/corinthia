@@ -78,3 +78,20 @@ html, body {
   position: absolute;
   bottom: 0px;
 }
+
+#searchScreen input {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+#searchScreen ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+#searchScreen button {
+  display: block;
+  width: 100%;
+  text-align: left;
+}
