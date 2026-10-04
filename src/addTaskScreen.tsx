@@ -5,6 +5,7 @@
     // deadline: Option<i64>
 
 import { invoke } from "@tauri-apps/api/core";
+import { open } from "@tauri-apps/plugin-dialog";
 import { FormEvent, useState } from "react"
 import { useMainStore } from "./store";
 
@@ -13,6 +14,11 @@ export default function AddTaskScreen() {
   const [formName, setFormName] = useState("");
   const [formDescription, setFormDescription] = useState("");
   const [formDeadline, setFormDeadline] = useState("");
+  const [isBook, setIsBook] = useState(false);
+  const [formBookName, setFormBookName] = useState("");
+  const [formBookTotalPages, setFormBookTotalPages] = useState("");
+  const [formBookPath, setFormBookPath] = useState("");
+  const [isPickingBook, setIsPickingBook] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -29,6 +35,11 @@ export default function AddTaskScreen() {
 
   const handleAdd = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault()
+    if (isSubmitting || isPickingBook) return;
+    if (isBook && !formBookPath) {
+      setError("Choose a book file")
+      return;
+    }
     setIsSubmitting(true)
     setError(null)
     try {
@@ -40,13 +51,35 @@ export default function AddTaskScreen() {
         name: formName, 
         description: formDescription, 
         parentId: newTaskParentId,
-        deadline})
+        deadline,
+        book: isBook ? {
+          name: formBookName.trim(),
+          path: formBookPath,
+          totalPages: Number(formBookTotalPages)
+        } : null})
       handleClose()
       setTasksChangeBeenHandled(false)
     } catch (e) {
       setError(String(e))
     } finally {
       setIsSubmitting(false)
+    }
+  }
+
+  const handlePickBookFile = async () => {
+    setIsPickingBook(true)
+    setError(null)
+    try {
+      const path = await open({
+        title: "Select book file",
+        multiple: false,
+        directory: false
+      })
+      if (typeof path === "string") setFormBookPath(path)
+    } catch (e) {
+      setError(String(e))
+    } finally {
+      setIsPickingBook(false)
     }
   }
 
@@ -75,9 +108,48 @@ export default function AddTaskScreen() {
           onChange={(e)=>setFormDeadline(e.target.value)} />
       </div>
 
+      <div>
+        <label>
+          <input
+            type="checkbox"
+            checked={isBook}
+            disabled={isSubmitting || isPickingBook}
+            onChange={(e)=>setIsBook(e.target.checked)} />
+          Book
+        </label>
+      </div>
+      {isBook && (
+        <fieldset className="bookFields" disabled={isSubmitting || isPickingBook}>
+          <legend>Book details</legend>
+          <label>
+            Book name
+            <input
+              type="text"
+              required
+              value={formBookName}
+              onChange={(e)=>setFormBookName(e.target.value)} />
+          </label>
+          <label>
+            Total pages
+            <input
+              type="number"
+              min="1"
+              step="1"
+              required
+              value={formBookTotalPages}
+              onChange={(e)=>setFormBookTotalPages(e.target.value)} />
+          </label>
+          <label>
+            Book file
+            <input type="text" readOnly value={formBookPath} placeholder="No file selected" />
+          </label>
+          <button type="button" onClick={handlePickBookFile}>choose file</button>
+        </fieldset>
+      )}
+
       {error && <div role="alert">{error}</div>}
-      <button type="submit" disabled={isSubmitting}>add</button>
-      <button type="button" onClick={handleClose} disabled={isSubmitting}>close</button>
+      <button type="submit" disabled={isSubmitting || isPickingBook}>add</button>
+      <button type="button" onClick={handleClose} disabled={isSubmitting || isPickingBook}>close</button>
     </form>
   )
 }

@@ -12,7 +12,7 @@
 use rusqlite;
 use std::sync::Mutex;
 use tauri;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 
 pub struct DbConnection(pub Mutex<rusqlite::Connection>);
@@ -37,6 +37,27 @@ pub struct Task {
 pub struct Path {
     pub id: i64,
     pub value: Vec<i64>
+}
+
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Book {
+    pub id: i64,
+    pub name: String,
+    pub path: String,
+    pub total_pages: i64,
+    pub current_pages: i64,
+    pub task_id: i64
+}
+
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NewBook {
+    pub name: String,
+    pub path: String,
+    pub total_pages: i64
 }
 
 
@@ -278,20 +299,128 @@ pub fn add_task(
     name: String,
     description: Option<String>,
     parent_id: Option<i64>,
-    deadline: Option<i64>
+    deadline: Option<i64>,
+    book: Option<NewBook>
 ) -> Result<usize, String>
 {
-    let connection = db.0.lock().unwrap();
-    let position = connection.query_row(
+    if let Some(ref book) = book {
+        if book.name.trim().is_empty() || book.path.trim().is_empty() {
+            return Err("Book name and file path are required".to_string());
+        }
+        if book.total_pages <= 0 {
+            return Err("Total pages must be greater than zero".to_string());
+        }
+    }
+    let mut connection = db.0.lock().unwrap();
+    let tx = connection.transaction().map_err(|e| e.to_string())?;
+    let position = tx.query_row(
         "select count(*) from tasks where parent_id is ?1", 
         [parent_id], 
         |row| {let count: i64 = row.get(0)?; Ok(count)})
     .map_err(|e| e.to_string())?;
-    connection.execute(
+    let inserted = tx.execute(
         "insert into tasks (name, description, parent_id, deadline, is_done, position)
          values (?1, ?2, ?3, ?4, ?5, ?6)", 
         rusqlite::params![name, description, parent_id, deadline, 0, position]
-    ).map_err(|e| e.to_string())
+    ).map_err(|e| e.to_string())?;
+    if let Some(book) = book {
+        let task_id = tx.last_insert_rowid();
+        tx.execute(
+            "insert into books (name, path, total_pages, task_id)
+             values (?1, ?2, ?3, ?4)",
+            rusqlite::params![book.name, book.path, book.total_pages, task_id])
+        .map_err(|e| e.to_string())?;
+    }
+    tx.commit().map_err(|e| e.to_string())?;
+    Ok(inserted)
+}
+
+
+#[tauri::command]
+pub fn get_books(
+    db: tauri::State<DbConnection>
+) -> Result<Vec<Book>, String>
+{
+    let connection = db.0.lock().unwrap();
+    let sql_string =
+        "select id, name, path, total_pages, current_pages, task_id
+         from books
+         order by name, id";
+    let mut statement =
+        connection
+        .prepare(sql_string)
+        .map_err(|e| e.to_string())?;
+    let books = statement.query_map([], |row| {
+         Ok(Book {
+                id: row.get(0)?,
+                name: row.get(1)?,
+                path: row.get(2)?,
+                total_pages: row.get(3)?,
+                current_pages: row.get(4)?,
+                task_id: row.get(5)?,
+            })
+    }).map_err(|e| e.to_string())?
+      .collect::<rusqlite::Result<Vec<Book>>>()
+      .map_err(|e| e.to_string())?;
+    Ok(books)
+}
+
+
+#[tauri::command]
+pub fn get_books_by_task_id(
+    db: tauri::State<DbConnection>,
+    task_id: i64
+) -> Result<Vec<Book>, String>
+{
+    let connection = db.0.lock().unwrap();
+    let sql_string =
+        "select id, name, path, total_pages, current_pages, task_id
+         from books
+         where task_id = ?1
+         order by name, id";
+    let mut statement =
+        connection
+        .prepare(sql_string)
+        .map_err(|e| e.to_string())?;
+    let books = statement.query_map([task_id], |row| {
+         Ok(Book {
+                id: row.get(0)?,
+                name: row.get(1)?,
+                path: row.get(2)?,
+                total_pages: row.get(3)?,
+                current_pages: row.get(4)?,
+                task_id: row.get(5)?,
+            })
+    }).map_err(|e| e.to_string())?
+      .collect::<rusqlite::Result<Vec<Book>>>()
+      .map_err(|e| e.to_string())?;
+    Ok(books)
+}
+
+
+#[tauri::command]
+pub fn set_book_current_pages(
+    db: tauri::State<DbConnection>,
+    book_id: i64,
+    current_pages: i64
+) -> Result<usize, String>
+{
+    let connection = db.0.lock().unwrap();
+    let total_pages: i64 = connection.query_row(
+        "select total_pages from books where id = ?1",
+        [book_id],
+        |row| row.get(0))
+    .map_err(|e| e.to_string())?;
+    if current_pages < 0 || current_pages > total_pages {
+        return Err("Pages read must be between zero and the total pages".to_string());
+    }
+    connection
+        .execute(
+            "update books
+             set current_pages = ?1
+             where id = ?2",
+            rusqlite::params![current_pages, book_id])
+        .map_err(|e| e.to_string())
 }
 
 

@@ -1,1 +1,2 @@
-add exit from add task screen
+add display of associated book to the active task screen
+add click on book to open task

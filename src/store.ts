@@ -15,6 +15,15 @@ export type Task = {
 
 type ActivePath = (number | null)[]
 
+export type Book = {
+  id: number,
+  name: string,
+  path: string,
+  totalPages: number,
+  currentPages: number,
+  taskId: number
+}
+
 type SidebarTab = "active_task" | "deadlines" | "repeating_tasks" | "books" | "search"
 
 export type DbPath = {

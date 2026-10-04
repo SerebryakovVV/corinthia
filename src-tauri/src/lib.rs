@@ -14,6 +14,7 @@ pub fn run() {
     connection.execute("PRAGMA foreign_keys = ON", []).unwrap();
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_dialog::init())
         .manage(db::DbConnection(sync::Mutex::new(connection)))
         .invoke_handler(tauri::generate_handler![
             crate::db::move_task,
@@ -22,6 +23,9 @@ pub fn run() {
             crate::db::get_tasks_with_deadlines,
             crate::db::search_tasks,
             crate::db::add_task,
+            crate::db::get_books,
+            crate::db::get_books_by_task_id,
+            crate::db::set_book_current_pages,
             crate::db::get_task,
             crate::db::set_is_done_value,
             crate::db::rename_task,

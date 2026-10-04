@@ -85,7 +85,8 @@ html, body {
 }
 
 #searchScreen ul,
-#deadlinesScreen ul {
+#deadlinesScreen ul,
+#booksScreen ul {
   list-style: none;
   margin: 0;
   padding: 0;
@@ -96,4 +97,37 @@ html, body {
   display: block;
   width: 100%;
   text-align: left;
+}
+
+.bookFields label {
+  display: block;
+}
+
+.bookFields input {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.bookEntry {
+  padding: 8px 0;
+  border-bottom: 1px solid #ddd;
+}
+
+.bookEntry progress {
+  display: block;
+  width: 100%;
+}
+
+.bookEntry input {
+  width: 70px;
+}
+
+.bookName {
+  display: block;
+  max-width: 100%;
+  text-align: left;
+}
+
+.bookPath {
+  overflow-wrap: anywhere;
 }
