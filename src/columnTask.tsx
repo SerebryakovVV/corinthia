@@ -1,17 +1,18 @@
 import { useMainStore } from "./store"
-
+import { ChevronRight } from 'lucide-react';
 
 type ColumnTaskType = {
   id: number, 
   name: string, 
   parentId: number | null,
   isDone: boolean,
+  hasChildren: boolean,
   columnIndex: number,
   taskIndex: number
 }
 
 
-export default function ColumnTask({id, name, parentId, isDone, columnIndex, taskIndex}: ColumnTaskType) {
+export default function ColumnTask({id, name, parentId, isDone, hasChildren, columnIndex, taskIndex}: ColumnTaskType) {
   const tasks = useMainStore(state => state.tasks)
   const activePath = useMainStore(state => state.activePath)
   const setActivePath = useMainStore(state => state.setActivePath)
@@ -36,7 +37,10 @@ export default function ColumnTask({id, name, parentId, isDone, columnIndex, tas
       title={name}
       style={{backgroundColor: activePath.includes(id) ? "lightBlue" : "white"}}
       onClick={()=>handleSelect()}>
-        {id}: {name}
+        <span className="columnTaskName">{name}</span>
+        {hasChildren && (
+          <ChevronRight className="columnTaskChildren" size={16} strokeWidth={1.75} aria-hidden="true" />
+        )}
     </div>
   )
 }

@@ -12,6 +12,7 @@ pub fn run() {
     };
     let connection = rusqlite::Connection::open(db_path).expect("Failed to open db");
     connection.execute("PRAGMA foreign_keys = ON", []).unwrap();
+    connection.execute("create index if not exists idx_tasks_parent_id on tasks(parent_id)", []).unwrap();
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())

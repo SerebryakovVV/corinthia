@@ -9,7 +9,8 @@ export type Task = {
   deadline: number | null,
   isDone: boolean,
   createdAt: number,
-  position: number
+  position: number,
+  hasChildren: boolean
 }
 
 

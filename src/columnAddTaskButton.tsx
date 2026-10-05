@@ -1,5 +1,5 @@
 import { useMainStore } from "./store"
-
+import { Plus } from 'lucide-react';
 
 
 export default function ColumnAddTaskButton({columnIndex}: {columnIndex: number}) {
@@ -30,7 +30,7 @@ export default function ColumnAddTaskButton({columnIndex}: {columnIndex: number}
     <div  
     className="columnAddTaskButton"
       onClick={() => handleClick()}>
-      +
+      <Plus size={"15px"}/>
     </div>
   )
 }

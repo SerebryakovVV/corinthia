@@ -32,9 +32,27 @@ html, body {
 }
 
 .columnTask {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.columnTaskName {
+  flex: 1;
+  min-width: 0;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.columnTaskChildren {
+  flex-shrink: 0;
+  margin-right: 4px;
+  color: #777;
+}
+
+.columnTask:hover .columnTaskChildren {
+  color: #333;
 }
 
 .columnAddTaskButton {

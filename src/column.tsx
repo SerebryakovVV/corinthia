@@ -15,6 +15,7 @@ export default function Column({columnIndex}:{columnIndex: number}) {
             name={task.name}
             parentId={task.parentId}
             isDone={task.isDone}
+            hasChildren={task.hasChildren}
             columnIndex={columnIndex}
             taskIndex={taskIndex}
             />

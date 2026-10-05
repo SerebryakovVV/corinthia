@@ -1,2 +1,18 @@
-add display of associated book to the active task screen
-add click on book to open task
+!!! when i click on a task in other tabs the current path should update to the full path to that task, - search, books, deadlines 
+
+horizontal scroll
+hotkeys to move up, down, left, right over the columns
+drag-n-drop
+
+
+add alternating coloring to the tasks in columns
+look into how currentTask state changes when switching between the tabs
+add everything about repeating tasks
+add a mindmap view of a part of the tree
+add saved paths bar to the bottom of the sidebar
+add saving a path functionality
+??? add switch to previous path functionality
+add hotkeys to switch between saved paths 
+add the ability to add a deadline, a book, a repeating tasks to a task in activeTask screen
+
+add batch add

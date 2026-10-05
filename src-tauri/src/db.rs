@@ -28,7 +28,8 @@ pub struct Task {
     pub deadline: Option<i64>,
     pub is_done: bool,
     pub created_at: i64,
-    pub position: i64
+    pub position: i64,
+    pub has_children: bool
 }
 
 
@@ -193,10 +194,11 @@ pub fn get_tasks_by_parent_id(
 {
     let connection = db.0.lock().unwrap();
     let sql_string = 
-        "select id, name, description, parent_id, deadline, is_done, created_at, position
-         from tasks 
-         where parent_id is ?1
-         order by position";
+        "select t.id, t.name, t.description, t.parent_id, t.deadline, t.is_done, t.created_at, t.position,
+                exists(select 1 from tasks as child where child.parent_id = t.id) as has_children
+         from tasks as t
+         where t.parent_id is ?1
+         order by t.position";
     let mut statement = 
         connection
         .prepare(sql_string)
@@ -211,6 +213,7 @@ pub fn get_tasks_by_parent_id(
                 is_done: row.get(5)?,
                 created_at: row.get(6)?,
                 position: row.get(7)?,
+                has_children: row.get(8)?,
             })
     }).map_err(|e| e.to_string())?
       .collect::<rusqlite::Result<Vec<Task>>>()
@@ -226,10 +229,11 @@ pub fn get_tasks_with_deadlines(
 {
     let connection = db.0.lock().unwrap();
     let sql_string =
-        "select id, name, description, parent_id, deadline, is_done, created_at, position
-         from tasks
-         where deadline is not null
-         order by deadline, id";
+        "select t.id, t.name, t.description, t.parent_id, t.deadline, t.is_done, t.created_at, t.position,
+                exists(select 1 from tasks as child where child.parent_id = t.id) as has_children
+         from tasks as t
+         where t.deadline is not null
+         order by t.deadline, t.id";
     let mut statement =
         connection
         .prepare(sql_string)
@@ -244,6 +248,7 @@ pub fn get_tasks_with_deadlines(
                 is_done: row.get(5)?,
                 created_at: row.get(6)?,
                 position: row.get(7)?,
+                has_children: row.get(8)?,
             })
     }).map_err(|e| e.to_string())?
       .collect::<rusqlite::Result<Vec<Task>>>()
@@ -267,10 +272,11 @@ pub fn search_tasks(
         .replace('%', "\\%")
         .replace('_', "\\_"));
     let sql_string =
-        "select id, name, description, parent_id, deadline, is_done, created_at, position
-         from tasks
-         where name like ?1 escape '\\'
-         order by name, id";
+        "select t.id, t.name, t.description, t.parent_id, t.deadline, t.is_done, t.created_at, t.position,
+                exists(select 1 from tasks as child where child.parent_id = t.id) as has_children
+         from tasks as t
+         where t.name like ?1 escape '\\'
+         order by t.name, t.id";
     let mut statement =
         connection
         .prepare(sql_string)
@@ -285,6 +291,7 @@ pub fn search_tasks(
                 is_done: row.get(5)?,
                 created_at: row.get(6)?,
                 position: row.get(7)?,
+                has_children: row.get(8)?,
             })
     }).map_err(|e| e.to_string())?
       .collect::<rusqlite::Result<Vec<Task>>>()
@@ -432,8 +439,9 @@ pub fn get_task(
 {
     let connection = db.0.lock().unwrap();
     let get_task_sql_string = 
-        "select id, name, description, parent_id, deadline, is_done, created_at, position 
-         from tasks where id = ?1";
+        "select t.id, t.name, t.description, t.parent_id, t.deadline, t.is_done, t.created_at, t.position,
+                exists(select 1 from tasks as child where child.parent_id = t.id) as has_children
+         from tasks as t where t.id = ?1";
     let mut statement = connection.prepare(get_task_sql_string).map_err(|e| e.to_string())?;
     let task = statement
         .query_row([id], |row| {
@@ -446,6 +454,7 @@ pub fn get_task(
                 is_done: row.get(5)?,
                 created_at: row.get(6)?,
                 position: row.get(7)?,
+                has_children: row.get(8)?,
             })
         })
         .map_err(|e| e.to_string())?;
