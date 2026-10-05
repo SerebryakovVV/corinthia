@@ -14,7 +14,8 @@
       {
         "title": "corinthia",
         "width": 800,
-        "height": 600
+        "height": 600,
+        "additionalBrowserArgs": "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,HideCursorWhileTyping --autoplay-policy=no-user-gesture-required"
       }
     ],
     "security": {
