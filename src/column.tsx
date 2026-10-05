@@ -7,7 +7,7 @@ export default function Column({columnIndex}:{columnIndex: number}) {
   const siblingTasks = useMainStore(state => state.tasks[columnIndex])
   return (
     <div className="column">
-       <div>
+       <div className="columnTasks">
         {siblingTasks.map((task, taskIndex) =>(
           <ColumnTask 
             key={task.id} 

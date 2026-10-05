@@ -21,7 +21,9 @@ export default function ColumnsScreen() {
       const column = event.target instanceof Element
         ? event.target.closest<HTMLElement>(".column")
         : null
-      const scrollTarget = event.ctrlKey ? column : columnsScreen
+      const scrollTarget = event.ctrlKey
+        ? column?.querySelector<HTMLElement>(".columnTasks")
+        : columnsScreen
       if (!scrollTarget) return
 
       // Wheel movement can be measured in pixels, lines, or pages.
