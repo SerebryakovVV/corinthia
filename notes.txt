@@ -1,4 +1,9 @@
-horizontal scroll
+make scroll smoother
+make multiple different designs after everything is done
+add styles to all the screens in the sidebar
+color deadline tasks
+currentTask screen should have editable deadline, repeat and book info
+name and description should be editable with automatic savings
 
 !!! when i click on a task in other tabs the current path should update to the full path to that task, - search, books, deadlines 
 look into how currentTask state changes when switching between the tabs

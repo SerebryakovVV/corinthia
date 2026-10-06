@@ -102,10 +102,6 @@ button, input, textarea, select {
   box-sizing: border-box;
 }
 
-.column:last-child {
-  border-right: 0;
-}
-
 .columnTasks {
   flex: 1;
   min-height: 0;
