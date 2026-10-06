@@ -26,10 +26,10 @@ export default function Sidebar() {
   return(
     <div id="sidebar">     
       { isAdding 
-      ? <AddTaskScreen/> 
+      ? <div className="sidebarContent"><AddTaskScreen/></div>
       : <div>
           <SidebarTabs/>
-          { sidebarScreens[sidebarTabState] }  
+          <div className="sidebarContent">{ sidebarScreens[sidebarTabState] }</div>
         </div>
       }
       <SidebarPathsBlock/>

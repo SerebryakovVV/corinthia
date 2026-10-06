@@ -1,17 +1,33 @@
 import { useMainStore } from "./store"
 import { Search, BookOpenText, CalendarSync, ClipboardClock, ScrollText  } from 'lucide-react';
 
+const tabs = [
+  { value: "active_task", label: "Active task", Icon: ScrollText },
+  { value: "deadlines", label: "Deadlines", Icon: ClipboardClock },
+  { value: "repeating_tasks", label: "Repeating tasks", Icon: CalendarSync },
+  { value: "books", label: "Books", Icon: BookOpenText },
+  { value: "search", label: "Search", Icon: Search }
+] as const
+
 export default function SidebarTabs() {
+  const sidebarTabState = useMainStore(state => state.sidebarTabState)
   const setSidebarTabState = useMainStore(state => state.setSidebarTabState)
   
   return(
-    <div id="sidebarTabs">
-      <div className="sidebarTab" onClick={()=>setSidebarTabState("active_task")}><ScrollText/></div>
-      <div className="sidebarTab" onClick={()=>setSidebarTabState("deadlines")}><ClipboardClock/></div>
-      <div className="sidebarTab" onClick={()=>setSidebarTabState("repeating_tasks")}><CalendarSync/></div>
-      <div className="sidebarTab" onClick={()=>setSidebarTabState("books")}><BookOpenText/></div>
-      <div className="sidebarTab" onClick={()=>setSidebarTabState("search")}><Search/></div>
-    </div>
+    <nav id="sidebarTabs" aria-label="Sidebar views">
+      {tabs.map(({ value, label, Icon }) => (
+        <button
+          key={value}
+          type="button"
+          className="sidebarTab"
+          title={label}
+          aria-label={label}
+          aria-pressed={sidebarTabState === value}
+          onClick={() => setSidebarTabState(value)}>
+          <Icon size={18} strokeWidth={1.5} aria-hidden="true"/>
+        </button>
+      ))}
+    </nav>
   )
 }
 

@@ -32,16 +32,17 @@ export default function ColumnTask({id, name, parentId, isDone, hasChildren, col
   }
 
   return (
-    <div 
-      className="columnTask"
+    <button
+      type="button"
+      className={`columnTask${activePath.includes(id) ? " isSelected" : ""}`}
       title={name}
-      style={{backgroundColor: activePath.includes(id) ? "lightBlue" : "white"}}
+      aria-current={activePath.includes(id) ? "true" : undefined}
       onClick={()=>handleSelect()}>
         <span className="columnTaskName">{name}</span>
         {hasChildren && (
           <ChevronRight className="columnTaskChildren" size={16} strokeWidth={1.75} aria-hidden="true" />
         )}
-    </div>
+    </button>
   )
 }
 
