@@ -307,7 +307,8 @@ pub fn add_task(
     description: Option<String>,
     parent_id: Option<i64>,
     deadline: Option<i64>,
-    book: Option<NewBook>
+    book: Option<NewBook>,
+    repeating: Option<crate::repeating_tasks::NewRepeatingTask>
 ) -> Result<usize, String>
 {
     if let Some(ref book) = book {
@@ -330,13 +331,16 @@ pub fn add_task(
          values (?1, ?2, ?3, ?4, ?5, ?6)", 
         rusqlite::params![name, description, parent_id, deadline, 0, position]
     ).map_err(|e| e.to_string())?;
+    let task_id = tx.last_insert_rowid();
     if let Some(book) = book {
-        let task_id = tx.last_insert_rowid();
         tx.execute(
             "insert into books (name, path, total_pages, task_id)
              values (?1, ?2, ?3, ?4)",
             rusqlite::params![book.name, book.path, book.total_pages, task_id])
         .map_err(|e| e.to_string())?;
+    }
+    if let Some(repeating) = repeating {
+        crate::repeating_tasks::insert_repeating_task(&tx, task_id, &repeating)?;
     }
     tx.commit().map_err(|e| e.to_string())?;
     Ok(inserted)

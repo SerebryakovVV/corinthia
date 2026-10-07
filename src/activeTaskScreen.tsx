@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useState } from "react";
 import { formatDeadline } from "./formatDeadline"
 import { Book, useMainStore } from "./store"
+import AddRepeatingTask from "./addRepeatingTask";
 
 export default function ActiveTaskScreen() {
   const activeTask = useMainStore(state => state.activeTask)
@@ -58,11 +59,13 @@ export default function ActiveTaskScreen() {
           <div>Deadline: {activeTask.deadline === null
             ? "None"
             : formatDeadline(activeTask.deadline)}</div>
-          <div>IsDone: {activeTask.isDone}</div>
+          <TaskCompletionCheckbox key={activeTask.id} taskId={activeTask.id} isDone={activeTask.isDone} />
           <div>createdAt: {activeTask.createdAt}</div>
           <div>id: {activeTask.id}</div>
           <div>parentId: {activeTask.parentId}</div>
           <div>position: {activeTask.position}</div>
+
+          <AddRepeatingTask key={activeTask.id} taskId={activeTask.id} taskName={activeTask.name} />
 
           {bookError && <div role="alert">{bookError}</div>}
           {books.filter(book => book.taskId === activeTask.id).map(book => (
@@ -81,6 +84,40 @@ export default function ActiveTaskScreen() {
         </div>
       : <div>No task selected</div>
       }
+    </div>
+  )
+}
+
+function TaskCompletionCheckbox({taskId, isDone}: {taskId: number, isDone: boolean}) {
+  const updateTask = useMainStore(state => state.updateTask)
+  const [isSaving, setIsSaving] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  const handleChange = async (nextIsDone: boolean) => {
+    if (isSaving) return;
+    setIsSaving(true)
+    setError(null)
+    try {
+      await invoke("set_is_done_value", { taskId, isDone: nextIsDone })
+      updateTask(taskId, { isDone: nextIsDone })
+    } catch (e) {
+      setError(String(e))
+    } finally {
+      setIsSaving(false)
+    }
+  }
+
+  return (
+    <div>
+      <label className="taskCompletion" aria-busy={isSaving}>
+        <input
+          type="checkbox"
+          checked={isDone}
+          disabled={isSaving}
+          onChange={e => { void handleChange(e.target.checked) }} />
+        Completed
+      </label>
+      {error && <div className="sidebarMessage isError" role="alert">{error}</div>}
     </div>
   )
 }

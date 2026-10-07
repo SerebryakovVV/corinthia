@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+  <head><meta charset="UTF-8" /><meta name="viewport" content="width=device-width, initial-scale=1.0" /><title>Repeating tasks UI fixture</title></head>
+  <body>
+    <div id="root"></div>
+    <script type="module">
+      // Local UI fixture: no calls to Tauri or the user's database.
+      import { addCalendarDays, localDay, mondayOfWeek } from "../src/repeatingTaskDates.ts";
+      import { useMainStore } from "../src/store.ts";
+      const today = localDay(Date.now() / 1000);
+      const monday = mondayOfWeek(today);
+      const schedules = [
+        { id: 1, name: "Exercise", taskId: 1, startDate: addCalendarDays(monday, -12), days: 356,
+          completedDates: [addCalendarDays(monday, 2)] },
+        { id: 2, name: "Read every day", taskId: 2, startDate: addCalendarDays(monday, 2), days: 1234567,
+          completedDates: [] }
+      ];
+      const tasks = schedules.map(schedule => ({ id: schedule.taskId, name: schedule.name,
+        description: "", parentId: null, deadline: null, isDone: false,
+        createdAt: today, position: schedule.taskId - 1, hasChildren: false }));
+      let failCompletion = new URLSearchParams(location.search).has("failCompletion");
+      window.__TAURI_INTERNALS__ = {
+        async invoke(command, args = {}) {
+          if (command === "get_repeating_tasks") return structuredClone(schedules);
+          if (command === "get_tasks_by_parent_id") return args.parentId === null ? structuredClone(tasks) : [];
+          if (command === "get_paths" || command === "get_books_by_task_id") return [];
+          if (command === "get_task") return structuredClone(tasks.find(task => task.id === args.id));
+          if (command === "set_repeating_task_completed") {
+            if (failCompletion) { failCompletion = false; throw new Error("Test completion could not be saved."); }
+            const task = schedules.find(task => task.id === args.repeatingTaskId);
+            task.completedDates = task.completedDates.filter(date => localDay(date) !== args.date);
+            if (args.completed) task.completedDates.push(args.date);
+            return;
+          }
+          if (command === "add_repeating_task") {
+            if (schedules.some(task => task.name === args.repeating.name)) throw new Error("Schedule name already exists.");
+            const id = schedules.length + 1;
+            schedules.push({ id, taskId: args.taskId, ...args.repeating, completedDates: [] });
+            return id;
+          }
+          if (command === "add_task") {
+            const id = tasks.length + 1;
+            tasks.push({ id, name: args.name, description: args.description, parentId: args.parentId,
+              deadline: args.deadline, isDone: false, createdAt: today, position: id - 1, hasChildren: false });
+            if (args.repeating) schedules.push({ id: schedules.length + 1, taskId: id,
+              ...args.repeating, completedDates: [] });
+            return 1;
+          }
+          throw new Error(`Unexpected fixture command: ${command}`);
+        }
+      };
+      useMainStore.setState({ sidebarTabState: "repeating_tasks" });
+      await import("../src/main.tsx");
+    </script>
+  </body>
+</html>

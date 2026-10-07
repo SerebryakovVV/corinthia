@@ -47,6 +47,7 @@ type mainStoreType = {
   setTasks: (tasks: Task[][]) => void,
   setActivePath: (activePath: ActivePath) => void,
   setSavedPaths: (savedPaths: DbPath[]) => void,
+  updateTask: (taskId: number, updates: Partial<Task>) => void,
   updateActiveTask: (updates: Partial<Task>) => void,
   setActiveTask: (activeTask: Task | null) => void,
   setSidebarTabState: (sidebarTabState: SidebarTab) => void,
@@ -70,6 +71,15 @@ export const useMainStore = create<mainStoreType>((set) => ({
   setTasks: tasks => set({tasks}),
   setActivePath: activePath => set({activePath}),
   setSavedPaths: savedPaths => set({savedPaths}),
+  updateTask: (taskId, updates) =>
+    set(state => ({
+      activeTask: state.activeTask?.id === taskId
+        ? { ...state.activeTask, ...updates }
+        : state.activeTask,
+      tasks: state.tasks.map(column => column.map(task =>
+        task.id === taskId ? { ...task, ...updates } : task
+      )),
+    })),
   updateActiveTask: updates =>
     set(state => ({
         activeTask: state.activeTask

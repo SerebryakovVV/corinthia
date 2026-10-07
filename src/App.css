@@ -151,6 +151,10 @@ button, input, textarea, select {
   text-overflow: ellipsis;
 }
 
+.columnTask.isDone .columnTaskName {
+  text-decoration: line-through;
+}
+
 .columnTaskChildren {
   flex-shrink: 0;
   color: #9aa3b0;
@@ -262,6 +266,27 @@ button, input, textarea, select {
 
 .sidebarContent {
   padding: 16px;
+}
+
+.taskCompletion {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: fit-content;
+  margin: 6px 0;
+  cursor: pointer;
+}
+
+.taskCompletion input {
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: inherit;
+}
+
+.taskCompletion input:disabled {
+  cursor: wait;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -552,6 +577,7 @@ button, input, textarea, select {
 }
 
 .searchResult:focus-visible,
+.taskCompletion input:focus-visible,
 .deadlineButton:focus-visible,
 .bookName:focus-visible,
 .bookOpenButton:focus-visible,
@@ -562,4 +588,286 @@ button, input, textarea, select {
 
 .bookPath {
   overflow-wrap: anywhere;
+}
+
+.repeatingTaskList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.repeatingTaskItem {
+  padding: 16px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.repeatingTaskItem:last-child {
+  border-bottom: 0;
+}
+
+.repeatingTaskName {
+  margin: 0 0 6px;
+  font-size: 14px;
+  font-weight: 500;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.repeatingWeekNavigation {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 24px;
+  margin: 0 auto;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: #7b8da5;
+  cursor: pointer;
+}
+
+.repeatingWeekNavigation:hover:enabled {
+  background: var(--selection);
+  color: var(--accent);
+}
+
+.repeatingWeekNavigation:disabled {
+  color: #d0d7e1;
+  cursor: default;
+}
+
+.repeatingWeekViewport {
+  position: relative;
+  height: 64px;
+  overflow: hidden;
+  isolation: isolate;
+}
+
+.repeatingWeekLayer {
+  position: absolute;
+  inset: 0;
+}
+
+.repeatingWeekLayer.isIncoming,
+.repeatingWeekLayer.isOutgoing {
+  animation-duration: 280ms;
+  animation-timing-function: cubic-bezier(0.22, 0.61, 0.36, 1);
+  animation-fill-mode: both;
+}
+
+.repeatingWeekLayer.isOutgoing.toPrevious { animation-name: repeatingWeekDownOut; }
+.repeatingWeekLayer.isIncoming.toPrevious { animation-name: repeatingWeekDownIn; }
+.repeatingWeekLayer.isOutgoing.toNext { animation-name: repeatingWeekUpOut; }
+.repeatingWeekLayer.isIncoming.toNext { animation-name: repeatingWeekUpIn; }
+
+@keyframes repeatingWeekDownOut {
+  from { transform: translateY(0); }
+  to { transform: translateY(100%); }
+}
+
+@keyframes repeatingWeekDownIn {
+  from { transform: translateY(-100%); }
+  to { transform: translateY(0); }
+}
+
+@keyframes repeatingWeekUpOut {
+  from { transform: translateY(0); }
+  to { transform: translateY(-100%); }
+}
+
+@keyframes repeatingWeekUpIn {
+  from { transform: translateY(100%); }
+  to { transform: translateY(0); }
+}
+
+.repeatingWeek {
+  display: grid;
+  grid-template-columns: 33px minmax(0, 1fr) 33px;
+  align-items: start;
+  gap: 6px;
+  padding: 10px 0;
+}
+
+.repeatingWeekDate {
+  padding-top: 3px;
+  color: #8792a2;
+  font-size: 11px;
+  line-height: 18px;
+  font-variant-numeric: tabular-nums;
+}
+
+.repeatingWeekDate:last-child { text-align: right; }
+
+.repeatingDays {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 2px;
+}
+
+.repeatingDay {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+
+.repeatingDayCircle,
+.repeatingLegendCircle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 22px;
+  height: 22px;
+  box-sizing: border-box;
+  padding: 0;
+  border: 1.5px solid;
+  border-radius: 50%;
+}
+
+.repeatingDayCircle { cursor: pointer; }
+.repeatingDayCircle:disabled { cursor: default; }
+.repeatingDayCircle:hover:enabled { box-shadow: 0 0 0 3px rgb(150 181 220 / 20%); }
+
+.repeatingDayCircle.isInactive,
+.repeatingLegendCircle.isInactive {
+  border-color: #dce2eb;
+  background: #f0f2f6;
+  color: #a7b0be;
+}
+
+.repeatingDayCircle.isActive,
+.repeatingLegendCircle.isActive {
+  border-color: #88a6cc;
+  background: #fff;
+  color: var(--accent);
+}
+
+.repeatingDayCircle.isCompleted,
+.repeatingLegendCircle.isCompleted {
+  border-color: #6b9b85;
+  background: #6b9b85;
+  color: #fff;
+}
+
+.repeatingDayCircle.isMissed,
+.repeatingLegendCircle.isMissed {
+  border-color: #ce9698;
+  background: #f8e9e9;
+  color: #b6656b;
+}
+
+.repeatingDayLabel {
+  color: #8792a2;
+  font-size: 10px;
+  line-height: 14px;
+}
+
+.repeatingLegend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px 12px;
+  color: #8792a2;
+  font-size: 10px;
+}
+
+.repeatingLegend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.repeatingLegendCircle {
+  width: 9px;
+  height: 9px;
+}
+
+.visuallyHidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+.repeatingFields {
+  min-width: 0;
+  margin: 12px 0;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.repeatingFields legend { color: var(--accent); }
+.repeatingFields label,
+.repeatingFields > span { display: block; margin-top: 8px; font-size: 12px; }
+.repeatingFields input {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  margin-top: 4px;
+  padding: 5px 7px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--surface);
+  color: inherit;
+}
+
+.repeatingWeekdayPicker {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+  margin-top: 6px;
+}
+
+.repeatingWeekdayPicker button {
+  height: 28px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  background: var(--surface);
+  color: #8792a2;
+  cursor: pointer;
+}
+
+.repeatingWeekdayPicker button[aria-pressed="true"] {
+  border-color: #88a6cc;
+  background: var(--selection);
+  color: var(--accent);
+}
+
+.repeatingFormActions { display: flex; flex-wrap: wrap; gap: 6px; }
+.addRepeatingTaskButton,
+.repeatingFormActions button {
+  padding: 5px 8px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--surface);
+  color: var(--accent);
+  cursor: pointer;
+}
+
+.addRepeatingTaskButton { margin: 10px 0; }
+.repeatingFormActions button:disabled { opacity: 0.6; cursor: wait; }
+
+.repeatingDayCircle:focus-visible,
+.repeatingWeekNavigation:focus-visible,
+.repeatingWeekdayPicker button:focus-visible,
+.repeatingFields input:focus-visible,
+.addRepeatingTaskButton:focus-visible,
+.repeatingFormActions button:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .repeatingWeekLayer.isIncoming,
+  .repeatingWeekLayer.isOutgoing { animation-duration: 1ms; }
 }

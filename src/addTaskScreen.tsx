@@ -8,6 +8,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
 import { FormEvent, useState } from "react"
 import { useMainStore } from "./store";
+import RepeatingTaskFields, { newRepeatingTaskDraft, repeatingTaskPayload } from "./repeatingTaskFields";
 
 export default function AddTaskScreen() {
 
@@ -15,6 +16,8 @@ export default function AddTaskScreen() {
   const [formDescription, setFormDescription] = useState("");
   const [formDeadline, setFormDeadline] = useState("");
   const [isBook, setIsBook] = useState(false);
+  const [isRepeating, setIsRepeating] = useState(false);
+  const [repeatingDraft, setRepeatingDraft] = useState(newRepeatingTaskDraft);
   const [formBookName, setFormBookName] = useState("");
   const [formBookTotalPages, setFormBookTotalPages] = useState("");
   const [formBookPath, setFormBookPath] = useState("");
@@ -56,7 +59,8 @@ export default function AddTaskScreen() {
           name: formBookName.trim(),
           path: formBookPath,
           totalPages: Number(formBookTotalPages)
-        } : null})
+        } : null,
+        repeating: isRepeating ? repeatingTaskPayload(repeatingDraft) : null})
       handleClose()
       setTasksChangeBeenHandled(false)
     } catch (e) {
@@ -146,6 +150,19 @@ export default function AddTaskScreen() {
           <button type="button" onClick={handlePickBookFile}>choose file</button>
         </fieldset>
       )}
+
+      <label className="taskCompletion">
+        <input type="checkbox" checked={isRepeating} disabled={isSubmitting || isPickingBook}
+          onChange={e => {
+            setIsRepeating(e.target.checked)
+            if (e.target.checked && !repeatingDraft.name) {
+              setRepeatingDraft({ ...repeatingDraft, name: formName })
+            }
+          }} />
+        Repeating task
+      </label>
+      {isRepeating && <RepeatingTaskFields draft={repeatingDraft} onChange={setRepeatingDraft}
+        disabled={isSubmitting || isPickingBook} />}
 
       {error && <div role="alert">{error}</div>}
       <button type="submit" disabled={isSubmitting || isPickingBook}>add</button>

@@ -34,7 +34,7 @@ export default function ColumnTask({id, name, parentId, isDone, hasChildren, col
   return (
     <button
       type="button"
-      className={`columnTask${activePath.includes(id) ? " isSelected" : ""}`}
+      className={`columnTask${activePath.includes(id) ? " isSelected" : ""}${isDone ? " isDone" : ""}`}
       title={name}
       aria-current={activePath.includes(id) ? "true" : undefined}
       onClick={()=>handleSelect()}>

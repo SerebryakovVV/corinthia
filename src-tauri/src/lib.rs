@@ -1,4 +1,5 @@
 pub mod db;
+pub mod repeating_tasks;
 use std::sync;
 use rusqlite;
 
@@ -25,6 +26,9 @@ pub fn run() {
             crate::db::search_tasks,
             crate::db::add_task,
             crate::db::get_books,
+            crate::repeating_tasks::get_repeating_tasks,
+            crate::repeating_tasks::add_repeating_task,
+            crate::repeating_tasks::set_repeating_task_completed,
             crate::db::get_books_by_task_id,
             crate::db::set_book_current_pages,
             crate::db::get_task,
