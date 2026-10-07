@@ -2,8 +2,11 @@ import { invoke } from "@tauri-apps/api/core";
 import { FormEvent, useEffect, useRef, useState } from "react";
 import RepeatingTaskFields, { newRepeatingTaskDraft, repeatingTaskPayload } from "./repeatingTaskFields";
 import { useMainStore } from "./store";
+import { CalendarSync, Plus } from "lucide-react";
 
-export default function AddRepeatingTask({ taskId, taskName }: { taskId: number, taskName: string }) {
+export default function AddRepeatingTask({ taskId, taskName, disabled = false }: {
+  taskId: number, taskName: string, disabled?: boolean
+}) {
   const [isOpen, setIsOpen] = useState(false)
   const [draft, setDraft] = useState(() => newRepeatingTaskDraft(taskName))
   const [isSaving, setIsSaving] = useState(false)
@@ -35,19 +38,19 @@ export default function AddRepeatingTask({ taskId, taskName }: { taskId: number,
   }
 
   return isOpen ? (
-    <form className="addRepeatingTask" onSubmit={handleSubmit}>
+    <form className="attachmentForm" onSubmit={handleSubmit}>
       <RepeatingTaskFields draft={draft} onChange={setDraft} disabled={isSaving} />
       {error && <div className="sidebarMessage isError" role="alert">{error}</div>}
-      <div className="repeatingFormActions">
-        <button type="submit" disabled={isSaving}>Add schedule</button>
-        <button type="button" disabled={isSaving} onClick={() => setIsOpen(false)}>Cancel</button>
+      <div className="taskFormActions">
+        <button className="taskButton isPrimary" type="submit" disabled={isSaving}>Add schedule</button>
+        <button className="taskButton" type="button" disabled={isSaving} onClick={() => setIsOpen(false)}>Cancel</button>
       </div>
     </form>
   ) : (
-    <button className="addRepeatingTaskButton" type="button" onClick={() => {
+    <button className="taskButton attachmentAddButton" type="button" disabled={disabled} onClick={() => {
       setDraft(newRepeatingTaskDraft(taskName))
       setError(null)
       setIsOpen(true)
-    }}>Add repeating schedule</button>
+    }}><CalendarSync size={15} aria-hidden="true" /><span>Add repeating schedule</span><Plus size={14} aria-hidden="true" /></button>
   )
 }

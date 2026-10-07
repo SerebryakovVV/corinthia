@@ -311,14 +311,6 @@ pub fn add_task(
     repeating: Option<crate::repeating_tasks::NewRepeatingTask>
 ) -> Result<usize, String>
 {
-    if let Some(ref book) = book {
-        if book.name.trim().is_empty() || book.path.trim().is_empty() {
-            return Err("Book name and file path are required".to_string());
-        }
-        if book.total_pages <= 0 {
-            return Err("Total pages must be greater than zero".to_string());
-        }
-    }
     let mut connection = db.0.lock().unwrap();
     let tx = connection.transaction().map_err(|e| e.to_string())?;
     let position = tx.query_row(
@@ -333,11 +325,7 @@ pub fn add_task(
     ).map_err(|e| e.to_string())?;
     let task_id = tx.last_insert_rowid();
     if let Some(book) = book {
-        tx.execute(
-            "insert into books (name, path, total_pages, task_id)
-             values (?1, ?2, ?3, ?4)",
-            rusqlite::params![book.name, book.path, book.total_pages, task_id])
-        .map_err(|e| e.to_string())?;
+        crate::task_details::insert_book(&tx, task_id, &book)?;
     }
     if let Some(repeating) = repeating {
         crate::repeating_tasks::insert_repeating_task(&tx, task_id, &repeating)?;
@@ -492,13 +480,7 @@ pub fn rename_task(
 ) -> Result<usize, String> 
 {
     let connection = db.0.lock().unwrap();
-    connection
-        .execute(
-            "update tasks 
-             set name = ?1 
-             where id = ?2", 
-            rusqlite::params![new_name, task_id])
-        .map_err(|e| e.to_string())
+    crate::task_details::update_name(&connection, task_id, new_name)
 }
 
 
@@ -528,13 +510,7 @@ pub fn set_task_deadline(
 ) -> Result<usize, String>
 {
     let connection = db.0.lock().unwrap();
-    connection
-        .execute(
-            "update tasks 
-             set deadline = ?1 
-             where id = ?2", 
-            [deadline, task_id])
-        .map_err(|e| e.to_string())
+    crate::task_details::update_deadline(&connection, task_id, deadline)
 }
 
 

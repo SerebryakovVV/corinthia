@@ -215,12 +215,15 @@ button, input, textarea, select {
 
 #sidebar {
   position: relative;
-  flex: 0 0 300px;
+  flex: 0 0 330px;
   height: 100%;
   overflow-y: auto;
   box-sizing: border-box;
   border-left: 1px solid var(--border);
   background: var(--sidebar-surface);
+  color: #293647;
+  font-size: 15px;
+  font-weight: 425;
 }
 
 #sidebarTabs {
@@ -337,8 +340,8 @@ button, input, textarea, select {
 .deadlineDate {
   display: block;
   margin-top: 4px;
-  color: #8792a2;
-  font-size: 12px;
+  color: #65758a;
+  font-size: 13px;
   line-height: 20px;
   font-variant-numeric: tabular-nums;
 }
@@ -364,8 +367,8 @@ button, input, textarea, select {
 
 .sidebarMessage {
   margin: 10px 0;
-  color: #858f9e;
-  font-size: 12px;
+  color: #65758a;
+  font-size: 13px;
   overflow-wrap: anywhere;
 }
 
@@ -532,8 +535,8 @@ button, input, textarea, select {
   display: flex;
   align-items: center;
   gap: 5px;
-  color: #8792a2;
-  font-size: 12px;
+  color: #65758a;
+  font-size: 13px;
   line-height: 20px;
   font-variant-numeric: tabular-nums;
 }
@@ -607,7 +610,7 @@ button, input, textarea, select {
 
 .repeatingTaskName {
   margin: 0 0 6px;
-  font-size: 14px;
+  font-size: 15px;
   font-weight: 500;
   text-align: center;
   overflow-wrap: anywhere;
@@ -684,7 +687,7 @@ button, input, textarea, select {
 
 .repeatingWeek {
   display: grid;
-  grid-template-columns: 33px minmax(0, 1fr) 33px;
+  grid-template-columns: 36px minmax(0, 1fr) 36px;
   align-items: start;
   gap: 6px;
   padding: 10px 0;
@@ -692,8 +695,8 @@ button, input, textarea, select {
 
 .repeatingWeekDate {
   padding-top: 3px;
-  color: #8792a2;
-  font-size: 11px;
+  color: #65758a;
+  font-size: 12px;
   line-height: 18px;
   font-variant-numeric: tabular-nums;
 }
@@ -760,8 +763,8 @@ button, input, textarea, select {
 }
 
 .repeatingDayLabel {
-  color: #8792a2;
-  font-size: 10px;
+  color: #65758a;
+  font-size: 11px;
   line-height: 14px;
 }
 
@@ -769,8 +772,8 @@ button, input, textarea, select {
   display: flex;
   flex-wrap: wrap;
   gap: 5px 12px;
-  color: #8792a2;
-  font-size: 10px;
+  color: #65758a;
+  font-size: 11px;
 }
 
 .repeatingLegend span {
@@ -796,7 +799,7 @@ button, input, textarea, select {
   border: 0;
 }
 
-.repeatingFields {
+.taskFields {
   min-width: 0;
   margin: 12px 0;
   padding: 10px;
@@ -804,10 +807,12 @@ button, input, textarea, select {
   border-radius: 8px;
 }
 
-.repeatingFields legend { color: var(--accent); }
-.repeatingFields label,
-.repeatingFields > span { display: block; margin-top: 8px; font-size: 12px; }
-.repeatingFields input {
+.taskFields legend { color: var(--accent); font-size: 14px; font-weight: 500; }
+.taskFields > label,
+.taskFields > span { display: block; margin-top: 8px; font-size: 13px; }
+.taskFields > input,
+.taskFields > textarea,
+.taskFields .taskInlineInput {
   display: block;
   width: 100%;
   min-width: 0;
@@ -819,6 +824,13 @@ button, input, textarea, select {
   background: var(--surface);
   color: inherit;
 }
+
+.taskFields textarea { resize: vertical; line-height: 1.5; }
+.taskFields > .taskButton { margin-top: 8px; }
+.taskFields input::placeholder,
+.taskFields textarea::placeholder { color: #a0a9b6; }
+.taskFields input:disabled,
+.taskFields textarea:disabled { opacity: 0.65; }
 
 .repeatingWeekdayPicker {
   display: grid;
@@ -833,7 +845,7 @@ button, input, textarea, select {
   border: 1px solid var(--border);
   border-radius: 50%;
   background: var(--surface);
-  color: #8792a2;
+  color: #65758a;
   cursor: pointer;
 }
 
@@ -843,26 +855,184 @@ button, input, textarea, select {
   color: var(--accent);
 }
 
-.repeatingFormActions { display: flex; flex-wrap: wrap; gap: 6px; }
-.addRepeatingTaskButton,
-.repeatingFormActions button {
+.taskFormActions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.taskButton {
   padding: 5px 8px;
   border: 1px solid var(--border);
   border-radius: 5px;
   background: var(--surface);
   color: var(--accent);
   cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-size: 13px;
+  line-height: 20px;
 }
 
-.addRepeatingTaskButton { margin: 10px 0; }
-.repeatingFormActions button:disabled { opacity: 0.6; cursor: wait; }
+.taskButton:hover:enabled { background: var(--selection); border-color: #d3deee; }
+.taskButton.isPrimary { background: var(--selection); border-color: #cbd9ea; font-weight: 500; }
+.taskButton.isPrimary:hover:enabled { background: #dfeafa; }
+.taskButton:disabled { opacity: 0.6; cursor: default; }
+.taskButton.isDanger { background: transparent; color: #b6656b; }
+.taskButton.isDanger:hover:enabled { background: #f8e9e9; border-color: #e8c8c9; }
+
+.taskScreenHeading { margin: 0; font-size: 18px; font-weight: 550; }
+.taskScreenContext { margin: 4px 0 16px; color: #65758a; font-size: 13px; overflow-wrap: anywhere; }
+.taskScreenContext span { color: var(--accent); }
+.optionalField { color: #738196; font-size: 12px; font-weight: 400; }
+
+.attachmentToggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 0;
+  font-size: 14px;
+  color: #65758a;
+  cursor: pointer;
+}
+
+.attachmentToggle input { width: 14px; height: 14px; margin: 0; accent-color: var(--accent); }
+.attachmentToggle svg { color: #8596ad; }
+.attachmentToggle:has(input:checked) { color: var(--accent); }
+
+.taskDetailsCard { margin-top: 0; }
+.taskDetailsCard .taskCompletion { margin: 14px 0 8px; font-size: 13px; color: #52647a; }
+.taskCreatedDate { margin-top: 8px; color: #738196; font-size: 12px; }
+.taskDescriptionLabel { margin: 14px 0 3px; color: #65758a; font-size: 12px; }
+.taskSectionHeading { margin: 18px 0 10px; color: #65758a; font-size: 13px; font-weight: 500; }
+
+.editableTaskText { position: relative; min-width: 0; }
+.editableTaskText.isName { font-size: 19px; font-weight: 550; line-height: 1.4; }
+/* Reserve the edit hint's space so a blur save doesn't move the clicked control. */
+.editableTaskText.isDescription { margin-bottom: 18px; font-size: 14px; line-height: 1.55; }
+
+.taskTextButton {
+  display: block;
+  width: 100%;
+  padding: 5px 6px;
+  margin: 0;
+  box-sizing: border-box;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  cursor: text;
+}
+
+.taskTextButton:hover { background: #eef2f8; }
+.taskTextButton.isPlaceholder { color: #a0a9b6; }
+.isDescription .taskTextButton { min-height: 54px; }
+.taskFields .taskInlineInput {
+  margin: 0;
+  padding: 5px 6px;
+  font: inherit;
+  border-color: var(--focus);
+  outline: none;
+  box-shadow: 0 0 0 2px rgb(150 181 220 / 14%);
+}
+.taskFields textarea.taskInlineInput { resize: vertical; min-height: 54px; }
+.taskEditHint { position: absolute; left: 6px; bottom: -17px; color: #738196; font-size: 11px; font-weight: 400; }
+
+.attachmentAddButton { display: flex; width: 100%; margin: 8px 0; padding: 8px 10px; }
+.attachmentAddButton span { flex: 1; text-align: left; }
+.attachmentAddButton > svg:last-child { color: #a2afbf; }
+.attachmentForm { margin: 12px 0; }
+
+.taskAttachmentLink {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 4px 0;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  color: inherit;
+  font-size: 14px;
+  font-weight: 500;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.taskAttachmentLink svg { flex-shrink: 0; color: #8596ad; }
+.taskAttachmentLink span { flex: 1; min-width: 0; }
+.taskAttachmentLink:hover { color: var(--accent); }
+.attachmentMeta { display: block; margin-top: 3px; color: #65758a; font-size: 12px; font-variant-numeric: tabular-nums; }
+.attachmentHeader { display: flex; align-items: start; gap: 4px; min-width: 0; }
+.attachmentHeader > .taskAttachmentLink { flex: 1; min-width: 0; }
+.attachmentEditableName { flex: 1; min-width: 0; font-size: 14px; font-weight: 500; }
+.attachmentIconButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 28px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: #65758a;
+  cursor: pointer;
+}
+.attachmentIconButton:hover:enabled { background: var(--selection); color: var(--accent); }
+.attachmentIconButton.isDanger { color: #ae555e; }
+.attachmentIconButton.isDanger:hover:enabled { background: #f8e9e9; }
+.attachmentIconButton:disabled { opacity: 0.4; cursor: default; }
+.attachmentDaysButton {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  margin-top: 3px;
+  padding: 4px 0;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  color: #65758a;
+  text-align: left;
+  font-size: 12px;
+  cursor: pointer;
+}
+.attachmentDaysButton:hover:enabled { color: var(--accent); background: var(--selection); }
+.attachmentDaysButton span { flex: 1; min-width: 0; }
+.attachmentDaysButton svg { flex-shrink: 0; }
+.taskTextButton:disabled,
+.taskAttachmentLink:disabled,
+.attachmentDaysButton:disabled { opacity: 0.6; cursor: default; }
+.taskDeleteAction { margin-top: 20px; padding-top: 14px; border-top: 1px solid var(--border); }
+
+.repeatingTaskName button {
+  width: 100%;
+  padding: 2px 4px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.repeatingTaskName button:hover:enabled { color: var(--accent); background: #eef2f8; }
+.repeatingTaskName button:disabled { opacity: 0.6; cursor: wait; }
 
 .repeatingDayCircle:focus-visible,
 .repeatingWeekNavigation:focus-visible,
 .repeatingWeekdayPicker button:focus-visible,
-.repeatingFields input:focus-visible,
-.addRepeatingTaskButton:focus-visible,
-.repeatingFormActions button:focus-visible {
+.taskFields input:focus-visible,
+.taskFields textarea:focus-visible,
+.taskButton:focus-visible,
+.taskTextButton:focus-visible,
+.taskAttachmentLink:focus-visible,
+.attachmentIconButton:focus-visible,
+.attachmentDaysButton:focus-visible,
+.attachmentToggle input:focus-visible,
+.repeatingTaskName button:focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
 }

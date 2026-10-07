@@ -1,179 +1,93 @@
-
-    // name: String,
-    // description: Option<String>,
-    // parent_id: Option<i64>,
-    // deadline: Option<i64>
-
 import { invoke } from "@tauri-apps/api/core";
-import { open } from "@tauri-apps/plugin-dialog";
-import { FormEvent, useState } from "react"
+import { BookOpenText, CalendarSync } from "lucide-react";
+import { FormEvent, useId, useRef, useState } from "react";
 import { useMainStore } from "./store";
+import BookFields, { bookPayload, newBookDraft } from "./bookFields";
+import DeadlineFields, { deadlinePayload } from "./deadlineFields";
 import RepeatingTaskFields, { newRepeatingTaskDraft, repeatingTaskPayload } from "./repeatingTaskFields";
 
 export default function AddTaskScreen() {
-
-  const [formName, setFormName] = useState("");
-  const [formDescription, setFormDescription] = useState("");
-  const [formDeadline, setFormDeadline] = useState("");
-  const [isBook, setIsBook] = useState(false);
-  const [isRepeating, setIsRepeating] = useState(false);
-  const [repeatingDraft, setRepeatingDraft] = useState(newRepeatingTaskDraft);
-  const [formBookName, setFormBookName] = useState("");
-  const [formBookTotalPages, setFormBookTotalPages] = useState("");
-  const [formBookPath, setFormBookPath] = useState("");
-  const [isPickingBook, setIsPickingBook] = useState(false);
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
+  const id = useId()
+  const [formName, setFormName] = useState("")
+  const [formDescription, setFormDescription] = useState("")
+  const [formDeadline, setFormDeadline] = useState("")
+  const [isBook, setIsBook] = useState(false)
+  const [isRepeating, setIsRepeating] = useState(false)
+  const [bookDraft, setBookDraft] = useState(newBookDraft)
+  const [repeatingDraft, setRepeatingDraft] = useState(newRepeatingTaskDraft)
+  const [isPickingBook, setIsPickingBook] = useState(false)
+  const [isSubmitting, setIsSubmitting] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const saving = useRef(false)
   const newTaskParentId = useMainStore(state => state.newTaskParentId)
   const newTaskParentName = useMainStore(state => state.newTaskParentName)
-  const setIsAdding = useMainStore(state => state.setIsAdding)
-  const setSidebarTabState = useMainStore(state => state.setSidebarTabState)
   const setTasksChangeBeenHandled = useMainStore(state => state.setTasksChangeBeenHandled)
 
   const handleClose = () => {
-    setIsAdding(false)
-    setSidebarTabState("active_task")
+    useMainStore.setState({ isAdding: false, sidebarTabState: "active_task" })
   }
 
   const handleAdd = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault()
-    if (isSubmitting || isPickingBook) return;
-    if (isBook && !formBookPath) {
-      setError("Choose a book file")
-      return;
-    }
+    if (saving.current || isPickingBook) return
+    saving.current = true
     setIsSubmitting(true)
     setError(null)
     try {
-      // datetime-local uses local time; SQLite stores Unix seconds.
-      const deadline = formDeadline
-        ? Math.floor(new Date(formDeadline).getTime() / 1000)
-        : null
+      if (!formName.trim()) throw new Error("Enter a task name.")
       await invoke("add_task", {
-        name: formName, 
-        description: formDescription, 
-        parentId: newTaskParentId,
-        deadline,
-        book: isBook ? {
-          name: formBookName.trim(),
-          path: formBookPath,
-          totalPages: Number(formBookTotalPages)
-        } : null,
-        repeating: isRepeating ? repeatingTaskPayload(repeatingDraft) : null})
+        name: formName.trim(), description: formDescription, parentId: newTaskParentId,
+        deadline: formDeadline ? deadlinePayload(formDeadline) : null,
+        book: isBook ? bookPayload(bookDraft) : null,
+        repeating: isRepeating ? repeatingTaskPayload(repeatingDraft) : null
+      })
       handleClose()
       setTasksChangeBeenHandled(false)
     } catch (e) {
       setError(String(e))
     } finally {
+      saving.current = false
       setIsSubmitting(false)
     }
   }
 
-  const handlePickBookFile = async () => {
-    setIsPickingBook(true)
-    setError(null)
-    try {
-      const path = await open({
-        title: "Select book file",
-        multiple: false,
-        directory: false
-      })
-      if (typeof path === "string") setFormBookPath(path)
-    } catch (e) {
-      setError(String(e))
-    } finally {
-      setIsPickingBook(false)
-    }
-  }
-
-  return(
-    <form onSubmit={handleAdd}>
-      <div>Adding to <i>{newTaskParentName}</i></div>
-
-
-      <input
-        type="text" 
-        placeholder="Name"
-        value={formName}
-        onChange={(e)=>setFormName(e.target.value)} />
-      <input   
-        type="text" 
-        placeholder="Description"
-        value={formDescription}
-        onChange={(e)=>setFormDescription(e.target.value)} />
-
-      <div>
-        <label htmlFor="taskDeadline">Deadline (optional)</label>
-        <input
-          id="taskDeadline"
-          type="datetime-local"
-          value={formDeadline}
-          onChange={(e)=>setFormDeadline(e.target.value)} />
-      </div>
-
-      <div>
-        <label>
-          <input
-            type="checkbox"
-            checked={isBook}
-            disabled={isSubmitting || isPickingBook}
-            onChange={(e)=>setIsBook(e.target.checked)} />
-          Book
-        </label>
-      </div>
-      {isBook && (
-        <fieldset className="bookFields" disabled={isSubmitting || isPickingBook}>
-          <legend>Book details</legend>
-          <label>
-            Book name
-            <input
-              type="text"
-              required
-              value={formBookName}
-              onChange={(e)=>setFormBookName(e.target.value)} />
-          </label>
-          <label>
-            Total pages
-            <input
-              type="number"
-              min="1"
-              step="1"
-              required
-              value={formBookTotalPages}
-              onChange={(e)=>setFormBookTotalPages(e.target.value)} />
-          </label>
-          <label>
-            Book file
-            <input type="text" readOnly value={formBookPath} placeholder="No file selected" />
-          </label>
-          <button type="button" onClick={handlePickBookFile}>choose file</button>
-        </fieldset>
-      )}
-
-      <label className="taskCompletion">
-        <input type="checkbox" checked={isRepeating} disabled={isSubmitting || isPickingBook}
-          onChange={e => {
-            setIsRepeating(e.target.checked)
-            if (e.target.checked && !repeatingDraft.name) {
-              setRepeatingDraft({ ...repeatingDraft, name: formName })
-            }
-          }} />
-        Repeating task
+  const busy = isSubmitting || isPickingBook
+  return (
+    <form className="taskForm" onSubmit={handleAdd}>
+      <h2 className="taskScreenHeading">Add task</h2>
+      <p className="taskScreenContext">In <span>{newTaskParentName}</span></p>
+      <fieldset className="taskFields" disabled={busy}>
+        <legend>Task details</legend>
+        <label htmlFor={id + "-name"}>Name</label>
+        <input id={id + "-name"} type="text" placeholder="Task name" required autoFocus
+          value={formName} onChange={e => setFormName(e.target.value)} />
+        <label htmlFor={id + "-description"}>Description <span className="optionalField">· optional</span></label>
+        <textarea id={id + "-description"} placeholder="Add a description…" rows={3}
+          value={formDescription} onChange={e => setFormDescription(e.target.value)} />
+      </fieldset>
+      <DeadlineFields value={formDeadline} onChange={setFormDeadline} disabled={busy} optional />
+      <label className="attachmentToggle">
+        <input type="checkbox" checked={isBook} disabled={busy} onChange={e => {
+          setIsBook(e.target.checked)
+          if (e.target.checked && !bookDraft.name) setBookDraft({ ...bookDraft, name: formName })
+        }} />
+        <BookOpenText size={15} aria-hidden="true" />Attach a book
       </label>
-      {isRepeating && <RepeatingTaskFields draft={repeatingDraft} onChange={setRepeatingDraft}
-        disabled={isSubmitting || isPickingBook} />}
-
-      {error && <div role="alert">{error}</div>}
-      <button type="submit" disabled={isSubmitting || isPickingBook}>add</button>
-      <button type="button" onClick={handleClose} disabled={isSubmitting || isPickingBook}>close</button>
+      {isBook && <BookFields draft={bookDraft} onChange={setBookDraft} disabled={isSubmitting}
+        onPickingChange={setIsPickingBook} />}
+      <label className="attachmentToggle">
+        <input type="checkbox" checked={isRepeating} disabled={busy} onChange={e => {
+          setIsRepeating(e.target.checked)
+          if (e.target.checked && !repeatingDraft.name) setRepeatingDraft({ ...repeatingDraft, name: formName })
+        }} />
+        <CalendarSync size={15} aria-hidden="true" />Repeating task
+      </label>
+      {isRepeating && <RepeatingTaskFields draft={repeatingDraft} onChange={setRepeatingDraft} disabled={busy} />}
+      {error && <div className="sidebarMessage isError" role="alert">{error}</div>}
+      <div className="taskFormActions">
+        <button className="taskButton isPrimary" type="submit" disabled={busy}>{isSubmitting ? "Adding…" : "Add task"}</button>
+        <button className="taskButton" type="button" disabled={busy} onClick={handleClose}>Cancel</button>
+      </div>
     </form>
   )
 }
-
-
-
-
-
-
-

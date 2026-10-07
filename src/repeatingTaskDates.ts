@@ -9,6 +9,23 @@ export type RepeatingTask = {
 
 export type RepeatingDayState = "inactive" | "active" | "completed" | "missed"
 
+export type RepeatingTaskDraft = { name: string, days: number[] }
+
+export function newRepeatingTaskDraft(name = ""): RepeatingTaskDraft {
+  return { name, days: [] }
+}
+
+export function repeatingTaskPayload(draft: RepeatingTaskDraft, now = Date.now() / 1000) {
+  if (!draft.name.trim()) throw new Error("Enter a repeating task name.")
+  if (draft.days.length === 0) throw new Error("Choose at least one weekday.")
+  return {
+    name: draft.name.trim(),
+    // Evaluate today on submission, including forms left open overnight.
+    startDate: localDay(now),
+    days: Number([...draft.days].sort((a, b) => a - b).join(""))
+  }
+}
+
 export const weekdays = [
   { short: "M", name: "Monday" },
   { short: "T", name: "Tuesday" },

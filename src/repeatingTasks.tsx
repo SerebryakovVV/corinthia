@@ -5,6 +5,7 @@ import {
   addCalendarDays, canNavigateWeek, dateInputValue, formatWeekDate, localDay, mondayOfWeek,
   RepeatingTask, repeatingDayState, weekdays
 } from "./repeatingTaskDates";
+import { useTaskSelection } from "./useTaskSelection";
 
 function useToday() {
   const [today, setToday] = useState(() => localDay(Date.now() / 1000))
@@ -34,10 +35,12 @@ export default function RepeatingTasks() {
   const [isLoading, setIsLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [reload, setReload] = useState(0)
+  const { selectTask, selectingTaskId, selectionError, cancelSelection } = useTaskSelection()
   const today = useToday()
 
   useEffect(() => {
     let cancelled = false
+    cancelSelection()
     setIsLoading(true)
     setError(null)
     void invoke<RepeatingTask[]>("get_repeating_tasks").then(results => {
@@ -48,7 +51,7 @@ export default function RepeatingTasks() {
       if (!cancelled) setIsLoading(false)
     })
     return () => { cancelled = true }
-  }, [reload])
+  }, [reload, cancelSelection])
 
   return (
     <div id="repeatingTasksScreen">
@@ -56,6 +59,7 @@ export default function RepeatingTasks() {
       {error && <div className="sidebarMessage isError" role="alert">
         {error} <button type="button" onClick={() => setReload(value => value + 1)}>Retry</button>
       </div>}
+      {selectionError && <div className="sidebarMessage isError" role="alert">{selectionError}</div>}
       {!isLoading && !error && tasks.length === 0 && (
         <div className="sidebarMessage">No repeating tasks yet. Add a repeating schedule when creating a task or from the active task.</div>
       )}
@@ -68,7 +72,8 @@ export default function RepeatingTasks() {
         </div>
       )}
       <ul className="repeatingTaskList" aria-label="Repeating tasks">
-        {tasks.map(task => <RepeatingTaskItem key={task.id} task={task} today={today} />)}
+        {tasks.map(task => <RepeatingTaskItem key={task.id} task={task} today={today}
+          selecting={selectingTaskId === task.taskId} onSelect={() => { void selectTask(task.taskId) }} />)}
       </ul>
     </div>
   )
@@ -76,7 +81,9 @@ export default function RepeatingTasks() {
 
 type WeekTransition = { from: number, to: number, direction: -1 | 1 }
 
-function RepeatingTaskItem({ task, today }: { task: RepeatingTask, today: number }) {
+function RepeatingTaskItem({ task, today, selecting, onSelect }: {
+  task: RepeatingTask, today: number, selecting: boolean, onSelect: () => void
+}) {
   const currentWeek = mondayOfWeek(today)
   const [week, setWeek] = useState(currentWeek)
   const [transition, setTransition] = useState<WeekTransition | null>(null)
@@ -146,7 +153,9 @@ function RepeatingTaskItem({ task, today }: { task: RepeatingTask, today: number
   const displayedWeek = transition?.to ?? week
   return (
     <li className="repeatingTaskItem" aria-label={task.name}>
-      <h3 className="repeatingTaskName">{task.name}</h3>
+      <h3 className="repeatingTaskName">
+        <button type="button" aria-label={`Open task for ${task.name}`} disabled={selecting} onClick={onSelect}>{task.name}</button>
+      </h3>
       <button type="button" className="repeatingWeekNavigation"
         aria-label={`Previous week for ${task.name}`} title="Previous week"
         disabled={!!transition || isSaving || !canNavigateWeek(week, -1, task.startDate, today)}

@@ -41,21 +41,80 @@ pub fn insert_repeating_task(
     if name.is_empty() {
         return Err("Repeating task name is required".to_string());
     }
+    validate_days(repeating.days)?;
+    let start_date = local_day(connection, repeating.start_date)?;
+    // Keep the existing schema and reject an additional schedule atomically.
+    let inserted = connection
+        .execute(
+            "insert into repeating_tasks (name, task_id, start_date, days)
+             select ?1, ?2, ?3, ?4 where not exists (
+                 select 1 from repeating_tasks where task_id = ?2
+             )",
+            params![name, task_id, start_date, repeating.days],
+        )
+        .map_err(|e| e.to_string())?;
+    if inserted == 0 {
+        return Err("This task already has a repeating schedule".to_string());
+    }
+    Ok(connection.last_insert_rowid())
+}
+
+fn validate_days(days: i64) -> Result<(), String> {
     let mut weekdays = Vec::new();
-    for day in repeating.days.to_string().chars() {
+    for day in days.to_string().chars() {
         if !('1'..='7').contains(&day) || weekdays.contains(&day) {
             return Err("Choose distinct weekdays from Monday (1) to Sunday (7)".to_string());
         }
         weekdays.push(day);
     }
-    let start_date = local_day(connection, repeating.start_date)?;
-    connection
-        .execute(
-            "insert into repeating_tasks (name, task_id, start_date, days) values (?1, ?2, ?3, ?4)",
-            params![name, task_id, start_date, repeating.days],
-        )
-        .map_err(|e| e.to_string())?;
-    Ok(connection.last_insert_rowid())
+    Ok(())
+}
+
+fn update_days(
+    connection: &Connection,
+    repeating_task_id: i64,
+    days: i64,
+) -> Result<usize, String> {
+    validate_days(days)?;
+    require_schedule(connection.execute(
+        "update repeating_tasks set days = ?1 where id = ?2",
+        params![days, repeating_task_id],
+    ))
+}
+
+#[tauri::command]
+pub fn set_repeating_task_days(
+    db: tauri::State<DbConnection>,
+    repeating_task_id: i64,
+    days: i64,
+) -> Result<usize, String> {
+    let connection = db.0.lock().map_err(|e| e.to_string())?;
+    update_days(&connection, repeating_task_id, days)
+}
+
+fn remove_schedule(connection: &Connection, repeating_task_id: i64) -> Result<usize, String> {
+    // The existing foreign key also removes the schedule's completion history.
+    require_schedule(connection.execute(
+        "delete from repeating_tasks where id = ?1",
+        [repeating_task_id],
+    ))
+}
+
+#[tauri::command]
+pub fn delete_repeating_task(
+    db: tauri::State<DbConnection>,
+    repeating_task_id: i64,
+) -> Result<usize, String> {
+    let connection = db.0.lock().map_err(|e| e.to_string())?;
+    remove_schedule(&connection, repeating_task_id)
+}
+
+fn require_schedule(result: rusqlite::Result<usize>) -> Result<usize, String> {
+    let changed = result.map_err(|e| e.to_string())?;
+    if changed == 0 {
+        return Err("Repeating schedule no longer exists".to_string());
+    }
+    Ok(changed)
 }
 
 fn load_repeating_tasks(connection: &Connection) -> Result<Vec<RepeatingTask>, String> {
@@ -266,6 +325,93 @@ mod tests {
         insert_repeating_task(&connection, 1, &schedule(&connection, "Exercise", 356)).unwrap();
         assert!(
             insert_repeating_task(&connection, 2, &schedule(&connection, "Exercise", 356)).is_err()
+        );
+    }
+
+    #[test]
+    fn each_task_can_only_add_one_schedule_and_can_add_again_after_removal() {
+        let connection = database();
+        let first =
+            insert_repeating_task(&connection, 1, &schedule(&connection, "Exercise", 356)).unwrap();
+        let error = insert_repeating_task(
+            &connection,
+            1,
+            &schedule(&connection, "Another exercise schedule", 1234567),
+        )
+        .unwrap_err();
+        assert_eq!(error, "This task already has a repeating schedule");
+        insert_repeating_task(&connection, 2, &schedule(&connection, "Read", 1234567)).unwrap();
+        assert_eq!(load_repeating_tasks(&connection).unwrap().len(), 2);
+        remove_schedule(&connection, first).unwrap();
+        insert_repeating_task(&connection, 1, &schedule(&connection, "New exercise", 14)).unwrap();
+        assert_eq!(load_repeating_tasks(&connection).unwrap().len(), 2);
+    }
+
+    #[test]
+    fn editing_days_preserves_start_date_and_completion_history_including_legacy_schedules() {
+        let connection = database();
+        let first =
+            insert_repeating_task(&connection, 1, &schedule(&connection, "Exercise", 356)).unwrap();
+        let wednesday = date(&connection, "2026-10-07");
+        set_completion(&connection, first, wednesday, true, wednesday).unwrap();
+        // Existing databases may already contain more than one schedule per task.
+        connection
+            .execute(
+                "insert into repeating_tasks (name, task_id, start_date, days) values (?1, 1, ?2, 7)",
+                params!["Legacy schedule", wednesday],
+            )
+            .unwrap();
+        let legacy = connection.last_insert_rowid();
+        update_days(&connection, first, 15).unwrap();
+        update_days(&connection, legacy, 27).unwrap();
+        for invalid in [0, -3, 8, 11, 1238] {
+            assert!(update_days(&connection, first, invalid).is_err());
+        }
+        assert!(update_days(&connection, 99, 15).is_err());
+        let tasks = load_repeating_tasks(&connection).unwrap();
+        assert_eq!(tasks.len(), 2);
+        let edited = tasks.iter().find(|task| task.id == first).unwrap();
+        assert_eq!(edited.name, "Exercise");
+        assert_eq!(edited.task_id, 1);
+        assert_eq!(edited.days, 15);
+        assert_eq!(edited.start_date, wednesday);
+        assert_eq!(edited.completed_dates, vec![wednesday]);
+        assert_eq!(
+            tasks.iter().find(|task| task.id == legacy).unwrap().days,
+            27
+        );
+        assert!(insert_repeating_task(&connection, 1, &schedule(&connection, "Third", 1)).is_err());
+    }
+
+    #[test]
+    fn deleting_schedule_cascades_its_history_and_keeps_other_attachments_and_tasks() {
+        let connection = database();
+        let first =
+            insert_repeating_task(&connection, 1, &schedule(&connection, "Exercise", 356)).unwrap();
+        let second =
+            insert_repeating_task(&connection, 2, &schedule(&connection, "Read", 1234567)).unwrap();
+        let wednesday = date(&connection, "2026-10-07");
+        set_completion(&connection, first, wednesday, true, wednesday).unwrap();
+        set_completion(&connection, second, wednesday, true, wednesday).unwrap();
+        assert_eq!(remove_schedule(&connection, first).unwrap(), 1);
+        assert!(remove_schedule(&connection, first).is_err());
+        let tasks = load_repeating_tasks(&connection).unwrap();
+        assert_eq!(tasks.len(), 1);
+        assert_eq!(tasks[0].id, second);
+        assert_eq!(tasks[0].completed_dates, vec![wednesday]);
+        assert_eq!(
+            connection
+                .query_row("select count(*) from repeating_tasks_history", [], |row| {
+                    row.get::<_, i64>(0)
+                })
+                .unwrap(),
+            1
+        );
+        assert_eq!(
+            connection
+                .query_row("select count(*) from tasks", [], |row| row.get::<_, i64>(0))
+                .unwrap(),
+            2
         );
     }
 

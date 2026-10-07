@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en">
-  <head><meta charset="UTF-8" /><meta name="viewport" content="width=device-width, initial-scale=1.0" /><title>Repeating tasks UI fixture</title></head>
+  <head><meta charset="UTF-8" /><meta name="viewport" content="width=device-width, initial-scale=1.0" /><title>Task details and attachments UI fixture</title></head>
   <body>
     <div id="root"></div>
     <script type="module">
@@ -10,46 +10,170 @@
       const today = localDay(Date.now() / 1000);
       const monday = mondayOfWeek(today);
       const schedules = [
-        { id: 1, name: "Exercise", taskId: 1, startDate: addCalendarDays(monday, -12), days: 356,
+        { id: 1, name: "Morning exercise", taskId: 1, startDate: addCalendarDays(monday, -12), days: 356,
           completedDates: [addCalendarDays(monday, 2)] },
         { id: 2, name: "Read every day", taskId: 2, startDate: addCalendarDays(monday, 2), days: 1234567,
           completedDates: [] }
       ];
-      const tasks = schedules.map(schedule => ({ id: schedule.taskId, name: schedule.name,
-        description: "", parentId: null, deadline: null, isDone: false,
-        createdAt: today, position: schedule.taskId - 1, hasChildren: false }));
-      let failCompletion = new URLSearchParams(location.search).has("failCompletion");
+      const tasks = [
+        { id: 10, name: "Health", description: "Habits and wellbeing.", parentId: null, position: 0 },
+        { id: 1, name: "Exercise", description: "Move for twenty minutes.\nA little progress every day.", parentId: 10, position: 0 },
+        { id: 2, name: "Reading", description: "", parentId: null, position: 1 }
+      ].map(task => ({ ...task, deadline: null, isDone: false, createdAt: today,
+        hasChildren: task.id === 10 }));
+      tasks.find(task => task.id === 1).deadline = addCalendarDays(today, 3) + 10 * 60 * 60;
+      const books = [
+        { id: 1, name: "The art of practice", path: "C:/Books/the-art-of-practice.pdf",
+          totalPages: 160, currentPages: 32, taskId: 2 },
+        { id: 2, name: "Movement and mobility", path: "C:/Books/movement-and-mobility.pdf",
+          totalPages: 240, currentPages: 12, taskId: 1 },
+        { id: 3, name: "Everyday stretching", path: "C:/Books/everyday-stretching.pdf",
+          totalPages: 90, currentPages: 0, taskId: 1 }
+      ];
+      const params = new URLSearchParams(location.search);
+      let failCompletion = params.has("failCompletion");
+      let failText = params.has("failText");
+      let failBook = params.has("failBook");
+      let failAttachment = params.has("failAttachment");
+      let pickedFiles = 0;
+      const nextId = records => Math.max(0, ...records.map(record => record.id)) + 1;
+      const findTask = id => {
+        const task = tasks.find(task => task.id === id);
+        if (!task) throw new Error("Task no longer exists.");
+        return task;
+      };
+      const checkBook = book => {
+        if (books.some(value => value.name === book.name || value.path === book.path)) throw new Error("Book name or path already exists.");
+      };
+      const checkSchedule = schedule => {
+        if (schedules.some(value => value.name === schedule.name)) throw new Error("Schedule name already exists.");
+      };
+      const findBook = id => {
+        const book = books.find(book => book.id === id);
+        if (!book) throw new Error("Book no longer exists.");
+        return book;
+      };
+      const findSchedule = id => {
+        const schedule = schedules.find(schedule => schedule.id === id);
+        if (!schedule) throw new Error("Repeating schedule no longer exists.");
+        return schedule;
+      };
+      const checkAttachmentSave = () => {
+        if (failAttachment) { failAttachment = false; throw new Error("Test attachment change could not be saved."); }
+      };
       window.__TAURI_INTERNALS__ = {
         async invoke(command, args = {}) {
           if (command === "get_repeating_tasks") return structuredClone(schedules);
-          if (command === "get_tasks_by_parent_id") return args.parentId === null ? structuredClone(tasks) : [];
-          if (command === "get_paths" || command === "get_books_by_task_id") return [];
-          if (command === "get_task") return structuredClone(tasks.find(task => task.id === args.id));
+          if (command === "get_tasks_by_parent_id") return structuredClone(tasks.filter(task => task.parentId === args.parentId));
+          if (command === "get_tasks_with_deadlines") return structuredClone(tasks.filter(task => task.deadline !== null)
+            .sort((a, b) => a.deadline - b.deadline || a.id - b.id));
+          if (command === "search_tasks") {
+            if (!args.query.trim()) return [];
+            const query = args.query.toLowerCase();
+            return structuredClone(tasks.filter(task => task.name.toLowerCase().includes(query))
+              .sort((a, b) => a.name.localeCompare(b.name) || a.id - b.id));
+          }
+          if (command === "get_paths") return [];
+          if (command === "get_books") return structuredClone(books);
+          if (command === "get_books_by_task_id") return structuredClone(books.filter(book => book.taskId === args.taskId));
+          if (command === "get_task") return structuredClone(findTask(args.id));
+          if (command === "get_task_path") {
+            const path = [];
+            let task = findTask(args.taskId);
+            while (task) { path.unshift(task.id); task = task.parentId === null ? null : findTask(task.parentId); }
+            return path;
+          }
+          if (command === "plugin:dialog|open") return "C:/Books/selected-book-" + (++pickedFiles) + ".pdf";
+          if (command === "plugin:opener|open_path") return;
+          if (command === "rename_task" || command === "set_task_description") {
+            if (params.has("slowSave")) await new Promise(resolve => setTimeout(resolve, 600));
+            if (failText) { failText = false; throw new Error("Test edit could not be saved."); }
+            const task = findTask(args.taskId);
+            if (command === "rename_task") task.name = args.newName.trim();
+            else task.description = args.description;
+            return 1;
+          }
+          if (command === "set_task_deadline") { findTask(args.taskId).deadline = args.deadline; return 1; }
+          if (command === "remove_task_deadline") {
+            checkAttachmentSave();
+            findTask(args.taskId).deadline = null;
+            return 1;
+          }
+          if (command === "set_is_done_value") { findTask(args.taskId).isDone = args.isDone; return 1; }
+          if (command === "add_book") {
+            if (failBook) { failBook = false; throw new Error("Test book could not be saved."); }
+            findTask(args.taskId);
+            checkBook(args.book);
+            const book = { id: nextId(books), taskId: args.taskId, ...args.book, currentPages: 0 };
+            books.push(book);
+            return structuredClone(book);
+          }
+          if (command === "rename_book") {
+            checkAttachmentSave();
+            const book = findBook(args.bookId);
+            const name = args.newName.trim();
+            if (!name) throw new Error("Book name is required.");
+            if (books.some(value => value.id !== book.id && value.name === name)) throw new Error("Book name already exists.");
+            book.name = name;
+            return 1;
+          }
+          if (command === "delete_book") {
+            checkAttachmentSave();
+            const book = findBook(args.bookId);
+            books.splice(books.indexOf(book), 1);
+            return 1;
+          }
+          if (command === "set_book_current_pages") { findBook(args.bookId).currentPages = args.currentPages; return 1; }
+          if (command === "set_repeating_task_days") {
+            checkAttachmentSave();
+            const schedule = findSchedule(args.repeatingTaskId);
+            if (!/^[1-7]+$/.test(String(args.days)) || new Set(String(args.days)).size !== String(args.days).length) {
+              throw new Error("Choose at least one weekday.");
+            }
+            schedule.days = args.days;
+            return 1;
+          }
+          if (command === "delete_repeating_task") {
+            checkAttachmentSave();
+            const schedule = findSchedule(args.repeatingTaskId);
+            // Completion history belongs to this record, matching the SQLite cascade.
+            schedules.splice(schedules.indexOf(schedule), 1);
+            return 1;
+          }
           if (command === "set_repeating_task_completed") {
             if (failCompletion) { failCompletion = false; throw new Error("Test completion could not be saved."); }
-            const task = schedules.find(task => task.id === args.repeatingTaskId);
+            const task = findSchedule(args.repeatingTaskId);
             task.completedDates = task.completedDates.filter(date => localDay(date) !== args.date);
             if (args.completed) task.completedDates.push(args.date);
             return;
           }
           if (command === "add_repeating_task") {
-            if (schedules.some(task => task.name === args.repeating.name)) throw new Error("Schedule name already exists.");
-            const id = schedules.length + 1;
+            findTask(args.taskId);
+            checkSchedule(args.repeating);
+            if (schedules.some(schedule => schedule.taskId === args.taskId)) throw new Error("This task already has a repeating schedule.");
+            const id = nextId(schedules);
             schedules.push({ id, taskId: args.taskId, ...args.repeating, completedDates: [] });
             return id;
           }
           if (command === "add_task") {
-            const id = tasks.length + 1;
+            if (args.book) checkBook(args.book);
+            if (args.repeating) checkSchedule(args.repeating);
+            const id = Math.max(...tasks.map(task => task.id)) + 1;
             tasks.push({ id, name: args.name, description: args.description, parentId: args.parentId,
-              deadline: args.deadline, isDone: false, createdAt: today, position: id - 1, hasChildren: false });
-            if (args.repeating) schedules.push({ id: schedules.length + 1, taskId: id,
+              deadline: args.deadline, isDone: false, createdAt: today,
+              position: tasks.filter(task => task.parentId === args.parentId).length, hasChildren: false });
+            if (args.book) books.push({ id: nextId(books), taskId: id, ...args.book, currentPages: 0 });
+            if (args.repeating) schedules.push({ id: nextId(schedules), taskId: id,
               ...args.repeating, completedDates: [] });
             return 1;
           }
-          throw new Error(`Unexpected fixture command: ${command}`);
+          throw new Error("Unexpected fixture command: " + command);
         }
       };
-      useMainStore.setState({ sidebarTabState: "repeating_tasks" });
+      useMainStore.setState(params.get("view") === "active"
+        ? { sidebarTabState: "active_task", activeTask: structuredClone(findTask(1)), activePath: [null, 10, 1] }
+        : { sidebarTabState: ["search", "deadlines", "books"].includes(params.get("view"))
+          ? params.get("view") : "repeating_tasks" });
       await import("../src/main.tsx");
     </script>
   </body>

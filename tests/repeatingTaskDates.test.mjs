@@ -10,7 +10,7 @@ const compiled = ts.transpileModule(source, {
 }).outputText;
 const {
   addCalendarDays, canNavigateWeek, dateInputValue, formatWeekDate,
-  localDay, mondayOfWeek, repeatingDayState, weekdayNumber
+  localDay, mondayOfWeek, newRepeatingTaskDraft, repeatingDayState, repeatingTaskPayload, weekdayNumber
 } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString("base64")}`);
 
 // Exercise calendar arithmetic across DST, including 23- and 25-hour days.
@@ -89,4 +89,19 @@ test("calendar days and weeks retain local midnight through both DST changes", (
 test("week date labels and inputs use local dates and zero padding", () => {
   assert.equal(formatWeekDate(day("2026-10-05")), "05.10");
   assert.equal(dateInputValue(day("2026-01-02")), "2026-01-02");
+});
+
+test("schedule creation uses the local date at submission, including after midnight", () => {
+  const draft = newRepeatingTaskDraft(" Exercise ");
+  draft.days = [6, 3, 5];
+  assert.equal("startDate" in draft, false);
+  assert.deepEqual(repeatingTaskPayload(draft, day("2026-11-02") + 12 * 3600), {
+    name: "Exercise", days: 356, startDate: day("2026-11-02")
+  });
+  assert.equal(repeatingTaskPayload(draft, day("2026-11-03") + 3600).startDate, day("2026-11-03"));
+});
+
+test("schedule creation still requires a name and at least one weekday", () => {
+  assert.throws(() => repeatingTaskPayload(newRepeatingTaskDraft("Exercise")), /weekday/);
+  assert.throws(() => repeatingTaskPayload({ name: " ", days: [1] }), /name/);
 });

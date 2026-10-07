@@ -7,6 +7,7 @@ import SearchScreen from "./searchScreen";
 import SidebarPathsBlock from "./sidebarPathsBlock";
 import SidebarTabs from "./sidebarTabs";
 import { useMainStore } from "./store";
+import { useLayoutEffect, useRef } from "react";
 
 
 
@@ -20,11 +21,17 @@ const sidebarScreens = {
 
 
 export default function Sidebar() {
+  const sidebarRef = useRef<HTMLDivElement>(null)
   const sidebarTabState = useMainStore(state => state.sidebarTabState)
   const isAdding = useMainStore(state => state.isAdding)
+  const activeTaskId = useMainStore(state => state.activeTask?.id)
+
+  useLayoutEffect(() => {
+    if (sidebarRef.current) sidebarRef.current.scrollTop = 0
+  }, [sidebarTabState, isAdding, activeTaskId])
   
   return(
-    <div id="sidebar">     
+    <div id="sidebar" ref={sidebarRef}>
       { isAdding 
       ? <div className="sidebarContent"><AddTaskScreen/></div>
       : <div>

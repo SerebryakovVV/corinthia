@@ -1,100 +1,114 @@
 import { invoke } from "@tauri-apps/api/core";
-import { useEffect, useState } from "react";
-import { formatDeadline } from "./formatDeadline"
-import { Book, useMainStore } from "./store"
+import { Trash2 } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Book, Task, useMainStore } from "./store";
+import { RepeatingTask } from "./repeatingTaskDates";
 import AddRepeatingTask from "./addRepeatingTask";
+import EditableTaskText from "./editableTaskText";
+import { AddBook, TaskDeadline } from "./taskAttachmentForms";
+import { TaskBookCard, TaskScheduleCard } from "./taskAttachmentCards";
 
 export default function ActiveTaskScreen() {
   const activeTask = useMainStore(state => state.activeTask)
-  const setActiveTask = useMainStore(state => state.setActiveTask)
-  const activePath = useMainStore(state => state.activePath)
-  const setActivePath = useMainStore(state => state.setActivePath)
+  return activeTask
+    ? <TaskDetails key={activeTask.id} task={activeTask} />
+    : <div className="sidebarMessage">Select a task to view its details.</div>
+}
+
+function TaskDetails({ task }: { task: Task }) {
   const [books, setBooks] = useState<Book[]>([])
-  const [bookError, setBookError] = useState<string | null>(null)
-  const activeTaskId = activeTask?.id
+  const [schedules, setSchedules] = useState<RepeatingTask[]>([])
+  const [isLoading, setIsLoading] = useState(true)
+  const [attachmentError, setAttachmentError] = useState<string | null>(null)
+  const [deleteError, setDeleteError] = useState<string | null>(null)
+  const [isDeleting, setIsDeleting] = useState(false)
+  const deleting = useRef(false)
 
   useEffect(() => {
     let cancelled = false
-    setBooks([])
-    setBookError(null)
-    if (activeTaskId === undefined) return;
-
-    const loadBooks = async () => {
-      try {
-        const results = await invoke<Book[]>("get_books_by_task_id", { taskId: activeTaskId })
-        if (!cancelled) setBooks(results)
-      } catch (e) {
-        if (!cancelled) setBookError(String(e))
-      }
-    }
-
-    loadBooks()
+    void Promise.allSettled([
+      invoke<Book[]>("get_books_by_task_id", { taskId: task.id }),
+      invoke<RepeatingTask[]>("get_repeating_tasks")
+    ]).then(([bookResult, scheduleResult]) => {
+      if (cancelled) return
+      const errors: string[] = []
+      if (bookResult.status === "fulfilled") setBooks(bookResult.value)
+      else errors.push(String(bookResult.reason))
+      if (scheduleResult.status === "fulfilled") setSchedules(scheduleResult.value.filter(schedule => schedule.taskId === task.id))
+      else errors.push(String(scheduleResult.reason))
+      setAttachmentError(errors.length ? errors.join(" · ") : null)
+      setIsLoading(false)
+    })
     return () => { cancelled = true }
-  }, [activeTaskId])
-
-  // task_id: i64,
-  //   parent_id: i64,
-  //   position: i64
+  }, [task.id])
 
   const handleDelete = async () => {
+    if (deleting.current) return
+    deleting.current = true
+    setIsDeleting(true)
+    setDeleteError(null)
     try {
-      invoke(
-        "delete_task", {
-          taskId: activeTask?.id,
-          parentId: activeTask?.parentId,
-          position: activeTask?.position})
-      setActiveTask(null);
-      setActivePath(activePath.slice(0, -1))
+      await invoke("delete_task", { taskId: task.id, parentId: task.parentId, position: task.position })
+      const state = useMainStore.getState()
+      const index = state.activePath.indexOf(task.id)
+      if (index >= 0) {
+        useMainStore.setState({ activeTask: null, activePath: state.activePath.slice(0, index), tasksChangeBeenHandled: false })
+      } else {
+        if (state.activeTask?.id === task.id) state.setActiveTask(null)
+        state.setTasksChangeBeenHandled(false)
+      }
     } catch (e) {
-      console.log(e);
+      setDeleteError(String(e))
+    } finally {
+      deleting.current = false
+      setIsDeleting(false)
     }
   }
 
-  return(
-    <div>
-      { activeTask
-      ? <div>
-          <div>Name: {activeTask.name}</div>
-          <div>Description: {activeTask.description}</div>
-          <div>Deadline: {activeTask.deadline === null
-            ? "None"
-            : formatDeadline(activeTask.deadline)}</div>
-          <TaskCompletionCheckbox key={activeTask.id} taskId={activeTask.id} isDone={activeTask.isDone} />
-          <div>createdAt: {activeTask.createdAt}</div>
-          <div>id: {activeTask.id}</div>
-          <div>parentId: {activeTask.parentId}</div>
-          <div>position: {activeTask.position}</div>
-
-          <AddRepeatingTask key={activeTask.id} taskId={activeTask.id} taskName={activeTask.name} />
-
-          {bookError && <div role="alert">{bookError}</div>}
-          {books.filter(book => book.taskId === activeTask.id).map(book => (
-            <div key={book.id} className="bookEntry">
-              <div>Book: {book.name}</div>
-              <div className="bookPath">File: {book.path}</div>
-              <div>Pages read: {book.currentPages} / {book.totalPages}</div>
-              <progress
-                aria-label={`Reading progress for ${book.name}`}
-                value={book.currentPages}
-                max={book.totalPages} />
-            </div>
-          ))}
-          
-          <button onClick={handleDelete}>delete</button>
-        </div>
-      : <div>No task selected</div>
-      }
+  return (
+    <div className="activeTaskDetails">
+      <fieldset className="taskFields taskDetailsCard">
+        <legend>Task</legend>
+        <EditableTaskText taskId={task.id} field="name" value={task.name} />
+        <div className="taskDescriptionLabel">Description</div>
+        <EditableTaskText taskId={task.id} field="description" value={task.description ?? ""} />
+        <TaskCompletionCheckbox taskId={task.id} isDone={task.isDone} />
+        <div className="taskCreatedDate">Created {new Date(task.createdAt * 1000).toLocaleDateString(undefined, {
+          day: "numeric", month: "short", year: "numeric"
+        })}</div>
+      </fieldset>
+      <h3 className="taskSectionHeading">Attachments</h3>
+      <TaskDeadline task={task} />
+      {isLoading && <div className="sidebarMessage" role="status">Loading attachments…</div>}
+      {attachmentError && <div className="sidebarMessage isError" role="alert">{attachmentError}</div>}
+      {books.map(book => <TaskBookCard key={book.id} book={book}
+        onChanged={updated => setBooks(current => current.map(value => value.id === updated.id ? updated : value))}
+        onRemoved={() => setBooks(current => current.filter(value => value.id !== book.id))} />)}
+      <AddBook taskId={task.id} taskName={task.name} disabled={isLoading}
+        onAdded={book => setBooks(current => [...current, book])} />
+      {schedules.map(schedule => <TaskScheduleCard key={schedule.id} schedule={schedule}
+        onChanged={updated => setSchedules(current => current.map(value => value.id === updated.id ? updated : value))}
+        onRemoved={() => setSchedules(current => current.filter(value => value.id !== schedule.id))} />)}
+      {schedules.length === 0 && <AddRepeatingTask taskId={task.id} taskName={task.name} disabled={isLoading || !!attachmentError} />}
+      <div className="taskDeleteAction">
+        <button className="taskButton isDanger" type="button" disabled={isDeleting} onClick={() => { void handleDelete() }}>
+          <Trash2 size={14} aria-hidden="true" />{isDeleting ? "Deleting…" : "Delete task"}
+        </button>
+        {deleteError && <div className="sidebarMessage isError" role="alert">{deleteError}</div>}
+      </div>
     </div>
   )
 }
 
-function TaskCompletionCheckbox({taskId, isDone}: {taskId: number, isDone: boolean}) {
+function TaskCompletionCheckbox({ taskId, isDone }: { taskId: number, isDone: boolean }) {
   const updateTask = useMainStore(state => state.updateTask)
   const [isSaving, setIsSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const saving = useRef(false)
 
   const handleChange = async (nextIsDone: boolean) => {
-    if (isSaving) return;
+    if (saving.current) return
+    saving.current = true
     setIsSaving(true)
     setError(null)
     try {
@@ -103,6 +117,7 @@ function TaskCompletionCheckbox({taskId, isDone}: {taskId: number, isDone: boole
     } catch (e) {
       setError(String(e))
     } finally {
+      saving.current = false
       setIsSaving(false)
     }
   }
@@ -110,10 +125,7 @@ function TaskCompletionCheckbox({taskId, isDone}: {taskId: number, isDone: boole
   return (
     <div>
       <label className="taskCompletion" aria-busy={isSaving}>
-        <input
-          type="checkbox"
-          checked={isDone}
-          disabled={isSaving}
+        <input type="checkbox" checked={isDone} disabled={isSaving}
           onChange={e => { void handleChange(e.target.checked) }} />
         Completed
       </label>

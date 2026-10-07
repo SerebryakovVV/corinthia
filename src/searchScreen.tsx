@@ -3,18 +3,19 @@ import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useState } from "react";
 import { Search } from "lucide-react";
 
-import { Task, useMainStore } from "./store";
+import { Task } from "./store";
+import { useTaskSelection } from "./useTaskSelection";
 
 export default function SearchScreen() {
   const [query, setQuery] = useState("")
   const [results, setResults] = useState<Task[]>([])
   const [error, setError] = useState<string | null>(null)
   const [isSearching, setIsSearching] = useState(false)
-  const setActiveTask = useMainStore(state => state.setActiveTask)
-  const setSidebarTabState = useMainStore(state => state.setSidebarTabState)
+  const { selectTask, selectingTaskId, selectionError, cancelSelection } = useTaskSelection()
 
   useEffect(() => {
     let cancelled = false
+    cancelSelection()
     setResults([])
     setError(null)
     setIsSearching(Boolean(query.trim()))
@@ -33,12 +34,7 @@ export default function SearchScreen() {
 
     loadResults()
     return () => { cancelled = true }
-  }, [query])
-
-  const handleSelect = (task: Task) => {
-    setActiveTask(task)
-    setSidebarTabState("active_task")
-  }
+  }, [query, cancelSelection])
 
   return(
     <div id="searchScreen">
@@ -53,6 +49,7 @@ export default function SearchScreen() {
         />
       </div>
       {error && <div className="sidebarMessage isError" role="alert">{error}</div>}
+      {selectionError && <div className="sidebarMessage isError" role="alert">{selectionError}</div>}
       {!error && (
         <div className="sidebarMessage" role="status">
           {!query.trim() ? "Search by task name."
@@ -63,7 +60,9 @@ export default function SearchScreen() {
       <ul className="searchResults" aria-label="Matching tasks">
         {results.map(task => (
           <li key={task.id}>
-            <button type="button" className="searchResult" title={task.name} onClick={() => handleSelect(task)}>
+            <button type="button" className="searchResult" title={task.name}
+              disabled={selectingTaskId === task.id} aria-busy={selectingTaskId === task.id}
+              onClick={() => { void selectTask(task.id) }}>
               {task.name}
             </button>
           </li>

@@ -1,5 +1,6 @@
 pub mod db;
 pub mod repeating_tasks;
+pub mod task_details;
 use std::sync;
 use rusqlite;
 
@@ -26,8 +27,15 @@ pub fn run() {
             crate::db::search_tasks,
             crate::db::add_task,
             crate::db::get_books,
+            crate::task_details::add_book,
+            crate::task_details::rename_book,
+            crate::task_details::delete_book,
+            crate::task_details::remove_task_deadline,
+            crate::task_details::get_task_path,
             crate::repeating_tasks::get_repeating_tasks,
             crate::repeating_tasks::add_repeating_task,
+            crate::repeating_tasks::delete_repeating_task,
+            crate::repeating_tasks::set_repeating_task_days,
             crate::repeating_tasks::set_repeating_task_completed,
             crate::db::get_books_by_task_id,
             crate::db::set_book_current_pages,
