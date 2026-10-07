@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { openPath } from "@tauri-apps/plugin-opener";
-import { FormEvent, useEffect, useRef, useState } from "react";
+import { ExternalLink } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { Book, Task, useMainStore } from "./store";
 
 export default function BooksScreen() {
@@ -46,10 +47,10 @@ export default function BooksScreen() {
 
   return(
     <div id="booksScreen">
-      {error && <div role="alert">{error}</div>}
+      {error && <div className="sidebarMessage isError" role="alert">{error}</div>}
       {isLoading
-        ? <div>Loading books...</div>
-        : !error && books.length === 0 && <div>No books yet.</div>}
+        ? <div className="sidebarMessage" role="status">Loading books...</div>
+        : !error && books.length === 0 && <div className="sidebarMessage">No books yet.</div>}
       <ul>
         {books.map(book => <BookItem key={book.id} book={book} onSelect={() => handleSelect(book)} />)}
       </ul>
@@ -60,8 +61,12 @@ export default function BooksScreen() {
 function BookItem({book, onSelect}: {book: Book, onSelect: () => void}) {
   const [currentPages, setCurrentPages] = useState(book.currentPages)
   const [formCurrentPages, setFormCurrentPages] = useState(String(book.currentPages))
+  const [isEditing, setIsEditing] = useState(false)
   const [isSaving, setIsSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const cancelEdit = useRef(false)
+  const pendingSave = useRef<Promise<boolean> | null>(null)
+  const pageCountWidth = `${String(book.totalPages).length}ch`
 
   const handleOpen = async () => {
     setError(null)
@@ -72,51 +77,110 @@ function BookItem({book, onSelect}: {book: Book, onSelect: () => void}) {
     }
   }
 
-  const handleSave = async (e: FormEvent<HTMLFormElement>) => {
-    e.preventDefault()
-    if (isSaving) return;
+  const handleEdit = () => {
+    cancelEdit.current = false
+    setFormCurrentPages(String(currentPages))
+    setError(null)
+    setIsEditing(true)
+  }
+
+  const handleSave = async () => {
+    setIsEditing(false)
+    if (cancelEdit.current) return true;
+    if (isSaving) return false;
     const pages = Number(formCurrentPages)
-    if (!Number.isInteger(pages) || pages < 0 || pages > book.totalPages) {
-      setError("Pages read must be between zero and the total pages")
-      return;
+    if (!/^\d+$/.test(formCurrentPages) || !Number.isSafeInteger(pages) || pages > book.totalPages) {
+      setError(`Enter a page number from 0 to ${book.totalPages}.`)
+      return false;
     }
+    if (pages === currentPages) return true;
     setIsSaving(true)
     setError(null)
     try {
       await invoke("set_book_current_pages", { bookId: book.id, currentPages: pages })
       setCurrentPages(pages)
+      return true;
     } catch (e) {
       setError(String(e))
+      return false;
     } finally {
       setIsSaving(false)
     }
   }
 
+  const handleBlur = () => {
+    const request = handleSave()
+    pendingSave.current = request
+    void request.then(() => {
+      if (pendingSave.current === request) pendingSave.current = null
+    })
+  }
+
+  const handleSelect = async () => {
+    // Finish a click-away save before the task screen loads its book progress.
+    const saved = await pendingSave.current
+    if (saved !== false) onSelect()
+  }
+
   return(
-    <li className="bookEntry">
-      <button type="button" className="bookName" onClick={onSelect}>{book.name}</button>
-      <button type="button" onClick={handleOpen}>open</button>
+    <li className="bookItem">
+      <div className="bookHeader">
+        <button type="button" className="bookName" title={book.name} onClick={handleSelect}>
+          {book.name}
+        </button>
+        <button
+          type="button"
+          className="bookOpenButton"
+          title="Open book file"
+          aria-label={`Open ${book.name}`}
+          onClick={handleOpen}>
+          <ExternalLink size={16} strokeWidth={1.5} aria-hidden="true" />
+        </button>
+      </div>
       <progress
+        className="bookProgress"
         aria-label={`Reading progress for ${book.name}`}
         value={currentPages}
         max={book.totalPages} />
-      <div>{currentPages} / {book.totalPages} pages</div>
-      <form onSubmit={handleSave}>
-        <label>
-          Pages read
+      <div className="bookPageCount" aria-label="Pages read" aria-busy={isSaving}>
+        {isEditing ? (
           <input
-            type="number"
-            min="0"
-            max={book.totalPages}
-            step="1"
-            required
-            disabled={isSaving}
+            className="bookPagesInput"
+            style={{ width: pageCountWidth }}
+            type="text"
+            inputMode="numeric"
+            pattern="[0-9]*"
+            aria-label={`Pages read for ${book.name}`}
+            autoFocus
             value={formCurrentPages}
-            onChange={(e)=>setFormCurrentPages(e.target.value)} />
-        </label>
-        <button type="submit" disabled={isSaving}>save</button>
-      </form>
-      {error && <div role="alert">{error}</div>}
+            onFocus={e => e.currentTarget.select()}
+            onChange={e => {
+              if (/^\d*$/.test(e.target.value)) setFormCurrentPages(e.target.value)
+            }}
+            onBlur={handleBlur}
+            onKeyDown={e => {
+              if (e.key === "Enter" || e.key === "Escape") {
+                e.preventDefault()
+                cancelEdit.current = e.key === "Escape"
+                e.currentTarget.blur()
+              }
+            }} />
+        ) : (
+          <button
+            type="button"
+            className="bookCurrentPages"
+            style={{ width: pageCountWidth }}
+            title="Edit pages read"
+            aria-label={`Edit pages read for ${book.name}: ${currentPages}`}
+            disabled={isSaving}
+            onClick={handleEdit}>
+            {currentPages}
+          </button>
+        )}
+        <span className="bookPageSeparator">/</span>
+        <span>{book.totalPages}</span>
+      </div>
+      {error && <div className="sidebarMessage isError" role="alert">{error}</div>}
     </li>
   )
 }
