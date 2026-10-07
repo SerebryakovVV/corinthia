@@ -284,10 +284,38 @@ button, input, textarea, select {
   padding: 0;
 }
 
-#deadlinesScreen button {
+.deadlineButton {
   display: block;
   width: 100%;
+  box-sizing: border-box;
+  padding: 14px 0;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  color: inherit;
   text-align: left;
+  cursor: pointer;
+}
+
+.deadlineName {
+  display: block;
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.deadlineButton:hover .deadlineName {
+  color: var(--accent);
+}
+
+.deadlineDate {
+  display: block;
+  margin-top: 4px;
+  color: #8792a2;
+  font-size: 12px;
+  line-height: 20px;
+  font-variant-numeric: tabular-nums;
 }
 
 .bookFields label {
@@ -383,16 +411,22 @@ button, input, textarea, select {
   color: var(--accent);
 }
 
-.bookItem {
-  padding: 14px 0;
+.bookItem,
+.deadlineItem {
   border-bottom: 1px solid var(--border);
 }
 
-.bookItem:first-child {
+.bookItem {
+  padding: 14px 0;
+}
+
+.bookItem:first-child,
+.deadlineItem:first-child .deadlineButton {
   padding-top: 0;
 }
 
-.bookItem:last-child {
+.bookItem:last-child,
+.deadlineItem:last-child {
   border-bottom: 0;
 }
 
@@ -518,6 +552,7 @@ button, input, textarea, select {
 }
 
 .searchResult:focus-visible,
+.deadlineButton:focus-visible,
 .bookName:focus-visible,
 .bookOpenButton:focus-visible,
 .bookCurrentPages:focus-visible {

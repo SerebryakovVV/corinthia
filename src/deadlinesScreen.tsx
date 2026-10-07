@@ -31,14 +31,14 @@ export default function DeadlinesScreen() {
 
   return(
     <div id="deadlinesScreen">
-      {error && <div role="alert">{error}</div>}
-      <ul>
+      {error && <div className="sidebarMessage isError" role="alert">{error}</div>}
+      <ul aria-label="Tasks with deadlines">
         {tasks.map(task => (
-          <li key={task.id}>
-            <button type="button" onClick={() => handleSelect(task)}>
-              {task.name}
+          <li key={task.id} className="deadlineItem">
+            <button type="button" className="deadlineButton" title={task.name} onClick={() => handleSelect(task)}>
+              <span className="deadlineName">{task.name}</span>
               {task.deadline !== null && (
-                <div>{formatDeadline(task.deadline)}</div>
+                <span className="deadlineDate">{formatDeadline(task.deadline)}</span>
               )}
             </button>
           </li>
