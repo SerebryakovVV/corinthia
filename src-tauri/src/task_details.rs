@@ -123,7 +123,7 @@ fn require_task(result: rusqlite::Result<usize>) -> Result<usize, String> {
     Ok(changed)
 }
 
-fn task_path(connection: &Connection, task_id: i64) -> Result<Vec<i64>, String> {
+pub(crate) fn task_path(connection: &Connection, task_id: i64) -> Result<Vec<i64>, String> {
     let mut path = Vec::new();
     let mut visited = HashSet::new();
     let mut current = Some(task_id);

@@ -1,19 +1,19 @@
-import { useMainStore } from "./store"
+import { Task, useMainStore } from "./store"
 import { ChevronRight } from 'lucide-react';
+import type { PointerEvent } from "react"
+import { beginTaskNavigation } from "./taskNavigation"
 
 type ColumnTaskType = {
-  id: number, 
-  name: string, 
-  parentId: number | null,
-  isDone: boolean,
-  hasChildren: boolean,
+  task: Task,
   columnIndex: number,
-  taskIndex: number
+  onDragStart: (event: PointerEvent<HTMLButtonElement>, task: Task) => void,
+  isDragging: boolean,
+  isDragHover: boolean
 }
 
 
-export default function ColumnTask({id, name, parentId, isDone, hasChildren, columnIndex, taskIndex}: ColumnTaskType) {
-  const tasks = useMainStore(state => state.tasks)
+export default function ColumnTask({task, columnIndex, onDragStart, isDragging, isDragHover}: ColumnTaskType) {
+  const { id, name, isDone, hasChildren } = task
   const activePath = useMainStore(state => state.activePath)
   const setActivePath = useMainStore(state => state.setActivePath)
   const setActiveTask = useMainStore(state => state.setActiveTask)
@@ -22,7 +22,8 @@ export default function ColumnTask({id, name, parentId, isDone, hasChildren, col
   
   const handleSelect = async () => {
     try {
-      setActiveTask(tasks[columnIndex][taskIndex]);
+      beginTaskNavigation()
+      setActiveTask(task);
       setActivePath([...activePath.slice(0, columnIndex+1), id]);
       setIsAdding(false)
       setSidebarTabState("active_task");
@@ -34,12 +35,16 @@ export default function ColumnTask({id, name, parentId, isDone, hasChildren, col
   return (
     <button
       type="button"
-      className={`columnTask${activePath.includes(id) ? " isSelected" : ""}${isDone ? " isDone" : ""}`}
+      className={`columnTask${activePath.includes(id) ? " isSelected" : ""}${isDone ? " isDone" : ""}${isDragging ? " isDragging" : ""}${isDragHover ? " isDragHover" : ""}`}
+      data-task-id={id}
       title={name}
+      draggable={false}
+      onPointerDown={event => onDragStart(event, task)}
+      onDragStart={event => event.preventDefault()}
       aria-current={activePath.includes(id) ? "true" : undefined}
       onClick={()=>handleSelect()}>
         <span className="columnTaskName">{name}</span>
-        {hasChildren && (
+        {(hasChildren || isDragHover) && (
           <ChevronRight className="columnTaskChildren" size={16} strokeWidth={1.75} aria-hidden="true" />
         )}
     </button>

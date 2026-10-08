@@ -117,8 +117,45 @@ pub fn move_task(
     old_position: i64
 ) -> Result<(), String>
 {
-    let mut connection = db.0.lock().unwrap();
+    let mut connection = db.0.lock().map_err(|e| e.to_string())?;
+    move_task_in_connection(&mut connection, task_id, new_parent_id, old_parent_id, new_position, old_position)
+}
+
+
+fn move_task_in_connection(
+    connection: &mut rusqlite::Connection,
+    task_id: i64,
+    new_parent_id: Option<i64>,
+    old_parent_id: Option<i64>,
+    new_position: i64,
+    old_position: i64
+) -> Result<(), String>
+{
     let tx = connection.transaction().map_err(|e| e.to_string())?;
+    let (current_parent_id, current_position): (Option<i64>, i64) = tx.query_row(
+        "select parent_id, position from tasks where id = ?1",
+        [task_id],
+        |row| Ok((row.get(0)?, row.get(1)?)))
+    .map_err(|e| e.to_string())?;
+    if current_parent_id != old_parent_id || current_position != old_position {
+        return Err("The task moved already. Refresh the column and try again".to_string());
+    }
+    if let Some(parent_id) = new_parent_id {
+        // Walking the destination's ancestors also rejects moving under one's own descendants.
+        let parent_path = crate::task_details::task_path(&tx, parent_id)?;
+        if parent_path.contains(&task_id) {
+            return Err("A task cannot be moved into itself or one of its descendants".to_string());
+        }
+    }
+    let destination_count: i64 = tx.query_row(
+        "select count(*) from tasks where parent_id is ?1",
+        [new_parent_id],
+        |row| row.get(0))
+    .map_err(|e| e.to_string())?;
+    let maximum_position = destination_count - i64::from(old_parent_id == new_parent_id);
+    if new_position < 0 || new_position > maximum_position {
+        return Err("The destination position is outside the column".to_string());
+    }
     if old_parent_id == new_parent_id {
         if new_position > old_position {
             tx.execute(
@@ -155,6 +192,7 @@ pub fn move_task(
          where id = ?3",
         rusqlite::params![new_parent_id, new_position, task_id])
     .map_err(|e| e.to_string())?;
+    refresh_paths(&tx)?;
     tx.commit().map_err(|e| e.to_string())?;
     Ok(())
 }
@@ -519,10 +557,30 @@ pub fn get_paths(
     db: tauri::State<DbConnection>
 ) -> Result<Vec<Path>, String> 
 {
-    let connection = db.0.lock().unwrap();
+    let mut connection = db.0.lock().map_err(|e| e.to_string())?;
+    let tx = connection.transaction().map_err(|e| e.to_string())?;
+    let paths = refresh_paths(&tx)?;
+    tx.commit().map_err(|e| e.to_string())?;
+    Ok(paths)
+}
+
+
+fn parse_path(value: &str) -> Result<Vec<i64>, String> {
+    value.split_whitespace()
+        .map(|part| part.parse::<i64>().map_err(|e| e.to_string()))
+        .collect()
+}
+
+
+fn path_to_string(value: &[i64]) -> String {
+    value.iter().map(i64::to_string).collect::<Vec<_>>().join(" ")
+}
+
+
+fn refresh_paths(connection: &rusqlite::Connection) -> Result<Vec<Path>, String> {
     let mut statement = 
         connection
-        .prepare("select id, value from paths")
+        .prepare("select id, value from paths order by id")
         .map_err(|e| e.to_string())?;
     let paths_with_string_values: Vec<(i64, String)> = 
         statement
@@ -531,17 +589,41 @@ pub fn get_paths(
         .map_err(|e| e.to_string())?
         .collect::<rusqlite::Result<Vec<(i64, String)>>>()
         .map_err(|e| e.to_string())?;
+    drop(statement);
     let mut paths: Vec<Path> = Vec::new();
+    let mut endpoints = std::collections::HashSet::new();
+    let mut removed_ids = Vec::new();
     for (id, value_string) in paths_with_string_values {
-        let value: Vec<i64> = 
-            value_string
-            .split_whitespace()
-            .map(|s| s.parse::<i64>())
-            .collect::<Result<Vec<i64>, _>>()
+        let saved_value = parse_path(&value_string)?;
+        let endpoint = saved_value.last().copied();
+        let exists: bool = match endpoint {
+            Some(task_id) => connection.query_row(
+                "select exists(select 1 from tasks where id = ?1)",
+                [task_id],
+                |row| row.get(0))
+            .map_err(|e| e.to_string())?,
+            None => true,
+        };
+        if !exists || !endpoints.insert(endpoint) {
+            removed_ids.push(id);
+            continue;
+        }
+        let value = match endpoint {
+            Some(task_id) => crate::task_details::task_path(connection, task_id)?,
+            None => Vec::new(),
+        };
+        paths.push(Path { id, value });
+    }
+    // Remove duplicates before updating so the UNIQUE value constraint stays valid.
+    for id in removed_ids {
+        connection.execute("delete from paths where id = ?1", [id])
             .map_err(|e| e.to_string())?;
-        paths.push(
-            Path { id, value }
-        );
+    }
+    for path in &paths {
+        connection.execute(
+            "update paths set value = ?1 where id = ?2 and value != ?1",
+            rusqlite::params![path_to_string(&path.value), path.id])
+        .map_err(|e| e.to_string())?;
     }
     Ok(paths)
 }
@@ -553,13 +635,33 @@ pub fn add_path(
     value: String,
 ) -> Result<usize, String>
 {
-    let connection = db.0.lock().unwrap();
-    connection
-        .execute(
-            "insert into paths (value)
-             values (?1)", 
-            [value])
-        .map_err(|e| e.to_string())
+    let mut connection = db.0.lock().map_err(|e| e.to_string())?;
+    add_path_in_connection(&mut connection, &value)
+}
+
+
+fn add_path_in_connection(connection: &mut rusqlite::Connection, value: &str) -> Result<usize, String> {
+    let path = parse_path(value)?;
+    if let Some(&task_id) = path.last() {
+        if crate::task_details::task_path(connection, task_id)? != path {
+            return Err("The saved path must contain the task's complete ancestry".to_string());
+        }
+    }
+    let tx = connection.transaction().map_err(|e| e.to_string())?;
+    let paths = refresh_paths(&tx)?;
+    if paths.iter().any(|saved| saved.value == path) {
+        tx.commit().map_err(|e| e.to_string())?;
+        return Ok(0);
+    }
+    if paths.len() >= 10 {
+        return Err("You can save up to ten paths".to_string());
+    }
+    let inserted = tx.execute(
+        "insert into paths (value) values (?1)",
+        [path_to_string(&path)])
+    .map_err(|e| e.to_string())?;
+    tx.commit().map_err(|e| e.to_string())?;
+    Ok(inserted)
 }
 
 
@@ -577,4 +679,9 @@ pub fn delete_path(
             [path_id])
         .map_err(|e| e.to_string())
 }
+
+
+#[cfg(test)]
+#[path = "db_tests.rs"]
+mod tests;
 

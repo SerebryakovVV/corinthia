@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Task, useMainStore } from "./store";
+import { beginTaskNavigation, isCurrentTaskNavigation } from "./taskNavigation";
 
 // Sidebar lists all open tasks with the same ancestry and freshest task details.
 export function useTaskSelection() {
@@ -22,6 +23,8 @@ export function useTaskSelection() {
 
   const selectTask = useCallback(async (taskId: number) => {
     const request = ++requestId.current
+    const navigation = beginTaskNavigation()
+    const startingPath = useMainStore.getState().activePath
     setSelectingTaskId(taskId)
     setSelectionError(null)
     try {
@@ -29,7 +32,8 @@ export function useTaskSelection() {
         invoke<Task>("get_task", { id: taskId }),
         invoke<number[]>("get_task_path", { taskId })
       ])
-      if (!mounted.current || request !== requestId.current) return
+      if (!mounted.current || request !== requestId.current || !isCurrentTaskNavigation(navigation)
+        || useMainStore.getState().activePath !== startingPath) return
       useMainStore.setState({
         activeTask: task, activePath: [null, ...path],
         sidebarTabState: "active_task", isAdding: false

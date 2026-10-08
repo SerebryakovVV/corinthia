@@ -8,6 +8,7 @@ import SidebarPathsBlock from "./sidebarPathsBlock";
 import SidebarTabs from "./sidebarTabs";
 import { useMainStore } from "./store";
 import { useLayoutEffect, useRef } from "react";
+import "./savedPaths.css";
 
 
 
@@ -31,14 +32,16 @@ export default function Sidebar() {
   }, [sidebarTabState, isAdding, activeTaskId])
   
   return(
-    <div id="sidebar" ref={sidebarRef}>
-      { isAdding 
-      ? <div className="sidebarContent"><AddTaskScreen/></div>
-      : <div>
-          <SidebarTabs/>
-          <div className="sidebarContent">{ sidebarScreens[sidebarTabState] }</div>
-        </div>
-      }
+    <div id="sidebar">
+      <div className="sidebarScroll" ref={sidebarRef}>
+        { isAdding
+        ? <div className="sidebarContent"><AddTaskScreen/></div>
+        : <div>
+            <SidebarTabs/>
+            <div className="sidebarContent">{ sidebarScreens[sidebarTabState] }</div>
+          </div>
+        }
+      </div>
       <SidebarPathsBlock/>
     </div>
   )

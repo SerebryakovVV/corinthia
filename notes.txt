@@ -46,3 +46,6 @@ get rid of "Search by task name." in search screen
 get rid of hover tips on page numbers
 get rid of error messages when inputing current number of pages, overflowing numbers should decrease to total numbe of pages
 fix the background on hover on current pages label
+
+
+in a column get rid of the bottom block, leave just the add button

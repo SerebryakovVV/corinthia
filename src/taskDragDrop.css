@@ -1,0 +1,72 @@
+.columnTask { touch-action: none; }
+.columnTask.isDragging { opacity: 0.35; }
+.columnTask.isDragHover {
+  background: #edf4fc;
+  border-color: #98b6db;
+  box-shadow: inset 0 0 0 1px rgb(150 181 220 / 18%);
+}
+.columnTask.isDragHover .columnTaskChildren { color: var(--accent); }
+body.isDraggingTask,
+body.isDraggingTask * { cursor: grabbing !important; user-select: none !important; }
+body.isMovingTask .columnTask { cursor: wait; }
+body.isDraggingTask .columnAddTaskButton { opacity: 0; pointer-events: none; }
+.columnLoading { padding: 6px 8px; color: #929baa; font-size: 12px; }
+.taskDropIndicator {
+  position: fixed;
+  z-index: 100;
+  height: 2px;
+  border-radius: 2px;
+  background: #709acf;
+  box-shadow: 0 0 0 1px rgb(112 154 207 / 10%);
+  pointer-events: none;
+}
+.taskDropIndicator::before {
+  content: "";
+  position: absolute;
+  left: -3px;
+  top: -2px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: inherit;
+}
+.taskDragPreview {
+  position: fixed;
+  z-index: 101;
+  width: 220px;
+  box-sizing: border-box;
+  padding: 9px 11px;
+  border: 1px solid #cbd9ea;
+  border-radius: 9px;
+  background: #fff;
+  box-shadow: 0 6px 22px rgb(35 56 82 / 14%);
+  pointer-events: none;
+}
+.taskDragPreviewName {
+  display: block;
+  color: #303744;
+  font-size: 13px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.taskDragPreviewHint { display: block; margin-top: 3px; color: #65758a; font-size: 11px; }
+.taskDragPreview.isInvalid { border-color: #d7a3a6; }
+.taskDragPreview.isInvalid .taskDragPreviewHint { color: #b44b50; }
+.taskMoveStatus,
+.columnError {
+  position: fixed;
+  z-index: 20;
+  left: 12px;
+  bottom: 16px;
+  max-width: min(440px, calc(100vw - 360px));
+  padding: 8px 11px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #fff;
+  box-shadow: 0 3px 12px rgb(35 56 82 / 7%);
+  font-size: 12px;
+}
+.taskMoveStatus { color: #65758a; }
+.columnError { display: flex; align-items: center; gap: 10px; color: #b44b50; }
+.columnError span { overflow-wrap: anywhere; }

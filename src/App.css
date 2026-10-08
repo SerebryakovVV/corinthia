@@ -299,11 +299,6 @@ button, input, textarea, select {
   }
 }
 
-#pathsBar {
-  position: absolute;
-  bottom: 0px;
-}
-
 #searchScreen ul,
 #deadlinesScreen ul,
 #booksScreen ul {

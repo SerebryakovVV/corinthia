@@ -1,0 +1,266 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Saved paths and task dragging UI fixture</title>
+    <style>
+      #fixtureLog { position: fixed; left: 12px; bottom: 56px; z-index: 20; max-width: 310px;
+        padding: 6px 8px; border-radius: 5px; background: rgb(255 255 255 / 90%);
+        color: #65758a; font: 11px/1.4 monospace; white-space: pre-wrap; pointer-events: none; }
+      #fixtureControls { position: fixed; right: 12px; bottom: 58px; z-index: 30;
+        display: flex; flex-wrap: wrap; gap: 4px; width: 300px; padding: 5px;
+        border-radius: 6px; background: rgb(255 255 255 / 94%); font: 11px/1.4 sans-serif; }
+      #fixtureControls button { padding: 3px 5px; border: 1px solid #d3deee;
+        border-radius: 4px; color: #3d6593; background: #f8f9fb; font: inherit; cursor: pointer; }
+      #fixtureControls button:disabled { opacity: .5; cursor: wait; }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <output id="fixtureLog" aria-label="Mock database mutations">No mock database mutations.</output>
+    <div id="fixtureControls" aria-label="Fixture pointer gesture tests">
+      <button type="button" data-gesture="reorder">Test reorder</button>
+      <button type="button" data-gesture="parent">Test new parent</button>
+      <button type="button" data-gesture="nested">Test nested hover</button>
+      <button type="button" data-gesture="cancel">Test drag cancellation</button>
+    </div>
+    <script type="module">
+      // Isolated UI fixture: changes stay in memory, never in the user's SQLite database.
+      import { useMainStore } from "../src/store.ts";
+      const params = new URLSearchParams(location.search);
+      let failMove = params.has("failMove");
+      const tasks = [
+        { id: 1, name: "Learning", parentId: null, position: 0 },
+        { id: 2, name: "Projects", parentId: null, position: 1 },
+        { id: 3, name: "Reading", parentId: null, position: 2 },
+        { id: 10, name: "Mathematics", parentId: 1, position: 0 },
+        { id: 11, name: "Spanish", parentId: 1, position: 1 },
+        { id: 12, name: "History", parentId: 1, position: 2 },
+        { id: 20, name: "Calculus", parentId: 10, position: 0 },
+        { id: 21, name: "Integration exercises", parentId: 20, position: 0 },
+        { id: 30, name: "Corinthia", parentId: 2, position: 0 },
+        { id: 31, name: "Interface polish", parentId: 30, position: 0 }
+      ].map(task => ({ ...task, description: "", deadline: null, isDone: false, createdAt: 1791507600 }));
+      let paths = [{ id: 1, value: [1, 10] }];
+      let nextPathId = 2;
+      const mutations = [];
+      const clone = value => structuredClone(value);
+      const baselineTasks = clone(tasks);
+      const wait = delay => new Promise(resolve => setTimeout(resolve, delay));
+      const log = (command, args) => {
+        mutations.push(`${command} ${JSON.stringify(args)}`);
+        document.getElementById("fixtureLog").textContent = mutations.slice(-4).join("\n");
+      };
+      const findTask = id => {
+        const task = tasks.find(task => task.id === id);
+        if (!task) throw new Error("Task no longer exists.");
+        return task;
+      };
+      const taskResult = task => ({ ...clone(task), hasChildren: tasks.some(child => child.parentId === task.id) });
+      const siblings = parentId => tasks.filter(task => task.parentId === parentId)
+        .sort((a, b) => a.position - b.position || a.id - b.id);
+      const taskPath = id => {
+        const path = [];
+        let task = findTask(id);
+        while (task) {
+          if (path.includes(task.id)) throw new Error("Task hierarchy contains a cycle.");
+          path.unshift(task.id);
+          task = task.parentId === null ? null : findTask(task.parentId);
+        }
+        return path;
+      };
+      const refreshPaths = () => {
+        const values = new Set();
+        paths = paths.filter(path => {
+          if (path.value.length && !tasks.some(task => task.id === path.value.at(-1))) return false;
+          path.value = path.value.length ? taskPath(path.value.at(-1)) : [];
+          const value = path.value.join(" ");
+          if (values.has(value)) return false;
+          values.add(value);
+          return true;
+        });
+      };
+      window.__TAURI_INTERNALS__ = {
+        async invoke(command, args = {}) {
+          if (command === "get_tasks_by_parent_id") {
+            // Uneven delays expose obsolete-column replies after rapid branch changes.
+            if (params.has("slow")) await wait(args.parentId === 1 ? 450 : 60);
+            return siblings(args.parentId).map(taskResult);
+          }
+          if (command === "get_task") return taskResult(findTask(args.id));
+          if (command === "get_task_path") return taskPath(args.taskId);
+          if (command === "get_paths") { refreshPaths(); return clone(paths); }
+          if (command === "get_books" || command === "get_books_by_task_id" ||
+              command === "get_repeating_tasks" || command === "get_tasks_with_deadlines") return [];
+          if (command === "search_tasks") return tasks.filter(task => args.query.trim() &&
+            task.name.toLowerCase().includes(args.query.toLowerCase())).map(taskResult);
+          if (command === "add_path") {
+            refreshPaths();
+            const value = args.value.trim().split(/\s+/).filter(Boolean).map(Number);
+            const canonical = value.length ? taskPath(value.at(-1)) : [];
+            if (canonical.join(" ") !== value.join(" ")) throw new Error("Path no longer exists.");
+            if (paths.some(path => path.value.join(" ") === value.join(" "))) return 0;
+            if (paths.length >= 10) throw new Error("You can save up to ten paths.");
+            paths.push({ id: nextPathId++, value });
+            log(command, args);
+            return 1;
+          }
+          if (command === "delete_path") {
+            const index = paths.findIndex(path => path.id === args.pathId);
+            if (index < 0) return 0;
+            paths.splice(index, 1);
+            log(command, args);
+            return 1;
+          }
+          if (command === "move_task") {
+            if (params.has("slow")) await wait(220);
+            if (failMove) {
+              failMove = false;
+              log("move_task rejected", args);
+              throw new Error("Test move could not be saved.");
+            }
+            const task = findTask(args.taskId);
+            if (args.newParentId !== null && taskPath(args.newParentId).includes(task.id)) {
+              throw new Error("A task cannot be moved into its own descendants.");
+            }
+            const oldSiblings = siblings(task.parentId).filter(value => value.id !== task.id);
+            const newSiblings = task.parentId === args.newParentId ? oldSiblings : siblings(args.newParentId);
+            if (!Number.isInteger(args.newPosition) || args.newPosition < 0 || args.newPosition > newSiblings.length) {
+              throw new Error("Invalid destination position.");
+            }
+            oldSiblings.forEach((value, index) => { value.position = index; });
+            newSiblings.splice(args.newPosition, 0, task);
+            newSiblings.forEach((value, index) => { value.position = index; value.parentId = args.newParentId; });
+            refreshPaths();
+            log(command, args);
+            return;
+          }
+          if (command === "delete_task") {
+            const task = findTask(args.taskId);
+            const removed = tasks.filter(value => taskPath(value.id).includes(task.id));
+            removed.forEach(value => tasks.splice(tasks.indexOf(value), 1));
+            siblings(task.parentId).forEach((value, index) => { value.position = index; });
+            refreshPaths();
+            log(command, args);
+            return;
+          }
+          if (command === "rename_task" || command === "set_task_description" || command === "set_is_done_value") {
+            const task = findTask(args.taskId);
+            if (command === "rename_task") task.name = args.newName.trim();
+            else if (command === "set_task_description") task.description = args.description;
+            else task.isDone = args.isDone;
+            log(command, args);
+            return 1;
+          }
+          throw new Error("Unexpected fixture command: " + command);
+        }
+      };
+      useMainStore.setState({ activePath: [null, 1], activeTask: taskResult(findTask(1)), sidebarTabState: "active_task" });
+      await import("../src/main.tsx");
+
+      // These fixture controls dispatch through the actual React/window pointer handlers.
+      // Synthetic pointers cannot obtain native capture, which the hook handles explicitly.
+      const until = async predicate => {
+        const started = Date.now();
+        while (!predicate()) {
+          if (Date.now() - started > 4500) throw new Error("Fixture gesture timed out.");
+          await wait(25);
+        }
+        return predicate();
+      };
+      const row = id => document.querySelector(`.columnTask[data-task-id="${id}"]`);
+      const readyRow = async id => until(() => {
+        const element = row(id);
+        return element?.closest(".column")?.dataset.ready === "true" ? element : null;
+      });
+      const center = element => {
+        const bounds = element.getBoundingClientRect();
+        return { x: bounds.left + bounds.width / 2, y: bounds.top + bounds.height / 2 };
+      };
+      const pointer = (type, point, element = window) => element.dispatchEvent(new PointerEvent(type, {
+        bubbles: true, cancelable: true, composed: true, pointerId: 7654, pointerType: "mouse",
+        isPrimary: true, button: 0, buttons: type === "pointerup" || type === "pointercancel" ? 0 : 1,
+        clientX: point.x, clientY: point.y
+      }));
+      const begin = element => {
+        const point = center(element);
+        pointer("pointerdown", point, element);
+        pointer("pointermove", { x: point.x + 9, y: point.y });
+        return point;
+      };
+      const pointAt = element => {
+        const point = center(element);
+        pointer("pointermove", point);
+        return point;
+      };
+      const openLearning = async () => {
+        useMainStore.setState({ activePath: [null, 1], activeTask: taskResult(findTask(1)), isAdding: false });
+        await readyRow(10);
+      };
+      const runGesture = async gesture => {
+        const controls = [...document.querySelectorAll("#fixtureControls button")];
+        controls.forEach(button => { button.disabled = true; });
+        log("test started", { gesture });
+        try {
+          // Each gesture has the same starting tree, even after a previous test moved its source.
+          tasks.splice(0, tasks.length, ...clone(baselineTasks));
+          refreshPaths();
+          useMainStore.setState({ tasks: [[]], savedPaths: clone(paths) });
+          await openLearning();
+          const previousMutations = mutations.length;
+          if (gesture === "reorder") {
+            begin(await readyRow(12));
+            const bounds = (await readyRow(10)).getBoundingClientRect();
+            const destination = { x: bounds.left + bounds.width / 2, y: bounds.top + 2 };
+            pointer("pointermove", destination);
+            pointer("pointerup", destination);
+          } else if (gesture === "parent") {
+            begin(await readyRow(11));
+            const destination = pointAt(await readyRow(2));
+            pointer("pointerup", destination);
+          } else if (gesture === "nested") {
+            begin(await readyRow(11));
+            pointAt(await readyRow(10));
+            await until(() => useMainStore.getState().activePath.includes(10));
+            pointAt(await readyRow(20));
+            await until(() => useMainStore.getState().activePath.includes(20));
+            const destination = pointAt(await readyRow(21));
+            pointer("pointerup", destination);
+          } else {
+            const originalPath = [...useMainStore.getState().activePath];
+            begin(await readyRow(12));
+            const destination = pointAt(await readyRow(10));
+            await until(() => useMainStore.getState().activePath.includes(10));
+            pointer("pointercancel", destination);
+            await until(() => useMainStore.getState().activePath.join(" ") === originalPath.join(" "));
+            if (mutations.slice(previousMutations).some(value => value.startsWith("move_task"))) {
+              throw new Error("Cancelled gesture unexpectedly moved a task.");
+            }
+            log("test passed", { gesture });
+            return;
+          }
+          await until(() => mutations.slice(previousMutations).some(value => value.startsWith("move_task")));
+          await until(() => !document.body.classList.contains("isMovingTask"));
+          if (mutations.at(-1).startsWith("move_task rejected")) {
+            log("test rejected as configured", { gesture });
+          } else {
+            if (gesture === "reorder" && siblings(1)[0]?.id !== 12) throw new Error("History did not become the first task.");
+            if (gesture === "parent" && findTask(11).parentId !== 2) throw new Error("Spanish did not move to Projects.");
+            if (gesture === "nested" && findTask(11).parentId !== 21) throw new Error("Spanish did not move into the nested task.");
+            log("test passed", { gesture });
+          }
+        } catch (error) {
+          pointer("pointercancel", { x: 0, y: 0 });
+          log("test failed", { gesture, error: String(error) });
+        } finally {
+          controls.forEach(button => { button.disabled = false; });
+        }
+      };
+      document.getElementById("fixtureControls").addEventListener("click", event => {
+        const gesture = event.target.closest("button")?.dataset.gesture;
+        if (gesture) void runGesture(gesture);
+      });
+    </script>
+  </body>
+</html>

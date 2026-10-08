@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { Book, Task, useMainStore } from "./store";
+import { Book, DbPath, Task, useMainStore } from "./store";
 import { RepeatingTask } from "./repeatingTaskDates";
 import AddRepeatingTask from "./addRepeatingTask";
 import EditableTaskText from "./editableTaskText";
@@ -57,6 +57,9 @@ function TaskDetails({ task }: { task: Task }) {
         if (state.activeTask?.id === task.id) state.setActiveTask(null)
         state.setTasksChangeBeenHandled(false)
       }
+      // Removing a task also removes any saved routes ending in its subtree.
+      const paths = await invoke<DbPath[]>("get_paths")
+      useMainStore.getState().setSavedPaths(paths)
     } catch (e) {
       setDeleteError(String(e))
     } finally {
