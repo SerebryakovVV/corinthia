@@ -5,6 +5,7 @@ import BookFields, { bookPayload, newBookDraft } from "./bookFields";
 import DeadlineFields, { deadlineInputValue, deadlinePayload } from "./deadlineFields";
 import { formatDeadline } from "./formatDeadline";
 import { Book, Task, useMainStore } from "./store";
+import { useTaskEditorActivity } from "./taskEditorActivity";
 
 function useMounted() {
   const mounted = useRef(true)
@@ -23,6 +24,7 @@ export function TaskDeadline({ task }: { task: Task }) {
   const saving = useRef(false)
   const mounted = useMounted()
   const updateTask = useMainStore(state => state.updateTask)
+  useTaskEditorActivity(isSaving)
 
   const edit = () => {
     setValue(task.deadline === null ? "" : deadlineInputValue(task.deadline))
@@ -104,6 +106,7 @@ export function AddBook({ taskId, taskName, disabled, onAdded }: {
   const [error, setError] = useState<string | null>(null)
   const saving = useRef(false)
   const mounted = useMounted()
+  useTaskEditorActivity(isSaving || isPicking)
 
   const save = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()

@@ -1,0 +1,64 @@
+.mindmapScreen { display: flex; flex-direction: column; width: 100%; height: 100%; min-width: 0; background: #f7f9fc; }
+.mindmapToolbar { display: flex; align-items: center; gap: 22px; flex-wrap: wrap; padding: 14px 20px; border-bottom: 1px solid var(--border); background: var(--surface); z-index: 2; }
+.mindmapBack { flex-shrink: 0; }
+.mindmapHeading { flex: 1; min-width: 120px; }
+.mindmapHeading > div { display: flex; align-items: center; gap: 8px; color: var(--accent); }
+.mindmapHeading h1 { margin: 0; font-size: 15px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: min(34vw, 440px); }
+.mindmapHeading > span { color: #78869a; font-size: 12px; }
+.mindmapControls { display: flex; align-items: center; gap: 5px; }
+.mindmapJump { max-width: 160px; min-width: 0; margin-right: 8px; border: 1px solid var(--border); border-radius: 5px; padding: 6px; color: #52647a; background: #fff; font-size: 12px; }
+.mindmapZoom { min-width: 55px; font-variant-numeric: tabular-nums; }
+.mindmapViewport { position: relative; flex: 1; min-height: 0; overflow: clip; overscroll-behavior: contain; touch-action: none; cursor: grab; background-image: radial-gradient(#dce3ed 1px, transparent 1px); background-size: 20px 20px; outline: none; }
+.mindmapViewport:focus-visible { box-shadow: inset 0 0 0 2px var(--focus); }
+.mindmapViewport.isPanning { cursor: grabbing; user-select: none; }
+.mindmapCanvas { position: absolute; top: 0; left: 0; width: 1px; height: 1px; transform-origin: 0 0; will-change: transform; backface-visibility: hidden; }
+.mindmapEdges { position: absolute; inset: 0; overflow: visible; pointer-events: none; }
+.mindmapEdges path { fill: none; stroke: #a5b7cc; stroke-width: 2; stroke-linejoin: miter; }
+.mindmapEdges path.isDraft { stroke: #719ac0; stroke-dasharray: 6 5; }
+.mindmapNode.isDraft { border: 1px dashed #719ac0; border-top: 3px solid #719ac0; background: #f6faff; }
+.mindmapNode { --branch: #7e9fbd; position: absolute; display: flex; flex-direction: column; box-sizing: border-box; padding: 12px 16px; border: 1px solid #d9e2ed; border-top: 3px solid var(--branch); border-radius: 8px; background: #fff; box-shadow: 0 3px 12px rgb(31 52 80 / 5%); cursor: default; overflow: clip; }
+.mindmapNode.root { --branch: #527cae; background: #f5f9ff; border-color: #9eb9da; }
+.mindmapNode.right { --branch: #7da4be; }
+.mindmapNode.down { --branch: #91ae9b; }
+.mindmapNode.left { --branch: #b39ec4; }
+.mindmapNode.up { --branch: #c4aa85; }
+.mindmapNode.isExpanded { border-color: var(--branch); box-shadow: 0 6px 24px rgb(31 52 80 / 10%); }
+.mindmapNodeHeader { display: flex; align-items: center; justify-content: space-between; flex: 0 0 24px; margin-bottom: 3px; color: #8490a0; font-size: 10px; text-transform: uppercase; letter-spacing: .08em; }
+.mindmapNodeHeader > span { display: flex; align-items: center; gap: 6px; }
+.mindmapNodeHeader i { width: 6px; height: 6px; border-radius: 50%; background: var(--branch); }
+.mindmapNodeHeader .attachmentIconButton { height: 24px; }
+.mindmapNodeName { padding: 0; border: 0; background: none; color: #33455b; font-size: 16px; line-height: 22px; font-weight: 560; text-align: left; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex-shrink: 0; }
+.mindmapNodeName:hover { color: var(--accent); text-decoration: underline; }
+.mindmapNode.isDone .mindmapNodeName { color: #8693a4; text-decoration: line-through; }
+.mindmapNodeDescription { height: 38px; flex-shrink: 0; margin: 6px 0 10px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; white-space: pre-wrap; color: #7a8798; font-size: 12px; line-height: 19px; }
+.mindmapNodeDescription.isEmpty { color: #a8b1bd; }
+.mindmapNodeMeta { display: flex; align-items: start; justify-content: space-between; gap: 8px; flex: 1; min-height: 27px; font-size: 11px; }
+.mindmapNodeMeta .taskCompletion { margin: 0; gap: 5px; font-size: 12px; color: #738298; }
+.mindmapDeadline { font-size: 10px; color: #8b7c64; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-top: 2px; }
+.mindmapNodeMeta .sidebarMessage { padding: 0; font-size: 10px; max-height: 28px; overflow: auto; }
+.mindmapNodeActions { display: flex; gap: 8px; padding-top: 8px; border-top: 1px solid #edf0f4; }
+.mindmapNodeActions > .taskButton:first-child { flex: 1; justify-content: start; }
+.mindmapNodeActions .taskButton { border-color: transparent; background: transparent; padding: 2px 0; font-size: 11px; color: #708aa8; }
+.mindmapNodeActions .taskButton:last-child { padding: 2px 5px; }
+.mindmapNodeEditor { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; touch-action: pan-y; padding: 4px 3px 12px; margin: 0 -5px; animation: mindmapEditorAppear 180ms ease-out; }
+.mindmapNodeEditor .taskFields { min-width: 0; }
+.mindmapNodeEditor .taskDetailsCard { border: 0; padding: 0 3px; }
+.mindmapNodeEditor .taskDetailsCard > legend { display: none; }
+.mindmapNodeEditor .editableTaskText.isName { font-size: 17px; }
+.mindmapNodeEditor .taskSectionHeading { margin-top: 14px; }
+.mindmapAddChild { width: 100%; margin-top: 14px; }
+.mindmapNotices { position: absolute; top: 0; left: 0; right: 0; z-index: 1; cursor: default; }
+.mindmapNotice { display: flex; align-items: center; justify-content: center; gap: 12px; padding: 8px 20px; font-size: 13px; color: #6e8199; background: #f0f5fc; }
+.mindmapNotice.isError { color: #aa5059; background: #fff1f1; }
+.mindmapHint { padding: 7px 16px; border-top: 1px solid var(--border); background: #fff; color: #909aab; text-align: center; font-size: 11px; }
+.mindmapHint span { margin: 0 9px; }
+.mindmapNodeName:focus-visible, .mindmapJump:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
+@keyframes mindmapEditorAppear { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .mindmapNodeEditor { animation: none; } }
+@media (max-width: 850px) {
+  .mindmapToolbar { gap: 10px; padding: 10px 12px; }
+  .mindmapControls { flex: 1 0 100%; justify-content: center; }
+  .mindmapHeading h1 { max-width: 48vw; }
+  .mindmapHint { font-size: 10px; }
+  .mindmapHint span { margin: 0 3px; }
+}

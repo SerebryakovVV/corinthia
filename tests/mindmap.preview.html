@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Subtree mindmap UI fixture</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module">
+      // In-memory fixture only: reload resets all changes. No real files or app data are read.
+      // Options: view=mindmap, single=1, deep=1, failLoad=1, failText=1,
+      // slowSave=1, failBookPages=1, and the shared attachment failure options.
+      import { addCalendarDays, localDay, mondayOfWeek } from "../src/repeatingTaskDates.ts";
+      import { mountTaskPreviewFixture } from "./taskPreviewFixture.js";
+
+      const params = new URLSearchParams(location.search);
+      const today = localDay(Date.now() / 1000);
+      const monday = mondayOfWeek(today);
+      let tasks = [
+        { id: 1, name: "Personal growth", description: "Make room for the things that matter.\nSmall steps, connected to a bigger picture.", parentId: null, position: 0 },
+        { id: 2, name: "Health & energy", description: "Build a sustainable routine for body and mind.", parentId: 1, position: 0 },
+        { id: 3, name: "Reading & learning", description: "Read carefully, take notes, and put ideas into practice.", parentId: 1, position: 1 },
+        { id: 4, name: "Build Corinthia", description: "A quiet workspace for a connected life.", parentId: 1, position: 2 },
+        { id: 5, name: "People & places", description: "Stay close to friends and explore somewhere new.", parentId: 1, position: 3 },
+        { id: 6, name: "Daily movement", description: "Twenty minutes of movement every morning.", parentId: 2, position: 0 },
+        { id: 7, name: "Strength training", description: "Two thoughtful sessions each week.", parentId: 2, position: 1 },
+        { id: 8, name: "The art of focus", description: "Finish the book and capture three useful ideas.", parentId: 3, position: 0 },
+        { id: 9, name: "Take useful notes", description: "", parentId: 3, position: 1 },
+        { id: 10, name: "Ship the mindmap", description: "See the complete subtree in one place.", parentId: 4, position: 0 },
+        { id: 11, name: "Polish interactions", description: "Make every edit feel clear and dependable.", parentId: 4, position: 1 },
+        { id: 12, name: "Plan autumn trip", description: "A long weekend with room to wander.", parentId: 5, position: 0 },
+        { id: 13, name: "Call family", description: "Make time for an unhurried conversation.", parentId: 5, position: 1 },
+        { id: 1000, name: "Outside this subtree", description: "Must never appear in Personal growth's mindmap.", parentId: null, position: 1 },
+        { id: 1001, name: "Unrelated child", description: "Checks that subtree loading stays isolated.", parentId: 1000, position: 0 },
+      ].map(task => ({ ...task, deadline: task.id === 1 ? addCalendarDays(today, 3) + 36000 : null,
+        isDone: [6, 8, 12].includes(task.id), createdAt: addCalendarDays(today, -14), hasChildren: false }));
+
+      if (params.has("deep")) {
+        let parentId = 10;
+        for (let depth = 1; depth <= 80; depth++) {
+          const id = 100 + depth;
+          tasks.push({ id, name: `Deep task ${depth}`, description: `Level ${depth} of a long branch.`,
+            parentId, position: 0, deadline: null, isDone: false, createdAt: today, hasChildren: depth < 80 });
+          parentId = id;
+        }
+      }
+      if (params.has("single")) tasks = tasks.filter(task => task.id === 1);
+      for (const task of tasks) task.hasChildren = tasks.some(child => child.parentId === task.id);
+
+      const books = [
+        { id: 1, name: "The art of practice", path: "C:/FixtureBooks/the-art-of-practice.pdf",
+          totalPages: 160, currentPages: 32, taskId: 1 },
+        { id: 2, name: "The art of focus", path: "C:/FixtureBooks/the-art-of-focus.pdf",
+          totalPages: 240, currentPages: 240, taskId: 8 },
+        { id: 3, name: "A reader's notebook", path: "C:/FixtureBooks/readers-notebook.pdf",
+          totalPages: 300, currentPages: 74, taskId: 3 },
+      ].filter(book => tasks.some(task => task.id === book.taskId));
+      const schedules = [
+        { id: 1, name: "Plan the day", taskId: 1, startDate: addCalendarDays(monday, -14),
+          days: 1234567, completedDates: [addCalendarDays(today, -1)] },
+        { id: 2, name: "Morning movement", taskId: 6, startDate: addCalendarDays(monday, -14),
+          days: 1234567, completedDates: [addCalendarDays(today, -1)] },
+      ].filter(schedule => tasks.some(task => task.id === schedule.taskId));
+
+      await mountTaskPreviewFixture({ tasks, books, schedules, initialState: {
+        sidebarTabState: "active_task", activeTask: structuredClone(tasks[0]), activePath: [null, 1],
+        mindmapRootId: params.get("view") === "mindmap" ? 1 : null,
+      } });
+    </script>
+  </body>
+</html>

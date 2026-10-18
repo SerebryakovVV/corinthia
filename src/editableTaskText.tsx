@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { KeyboardEvent, useLayoutEffect, useRef, useState } from "react";
 import { useMainStore } from "./store";
+import { useTaskEditorActivity } from "./taskEditorActivity";
 
 export default function EditableTaskText({ taskId, field, value }: {
   taskId: number, field: "name" | "description", value: string
@@ -14,6 +15,7 @@ export default function EditableTaskText({ taskId, field, value }: {
   const textarea = useRef<HTMLTextAreaElement>(null)
   const updateTask = useMainStore(state => state.updateTask)
   const isName = field === "name"
+  useTaskEditorActivity(isSaving)
 
   useLayoutEffect(() => {
     if (!textarea.current) return

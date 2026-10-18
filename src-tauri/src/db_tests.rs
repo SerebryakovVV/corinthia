@@ -5,7 +5,9 @@ fn database() -> rusqlite::Connection {
     connection.execute_batch(
         "PRAGMA foreign_keys = ON;
          CREATE TABLE tasks (id INTEGER PRIMARY KEY, name TEXT NOT NULL,
-             parent_id INTEGER REFERENCES tasks(id) ON DELETE CASCADE, position INTEGER NOT NULL);
+             parent_id INTEGER REFERENCES tasks(id) ON DELETE CASCADE, position INTEGER NOT NULL,
+             description TEXT, deadline INTEGER, is_done INTEGER NOT NULL DEFAULT 0,
+             created_at INTEGER NOT NULL DEFAULT 0);
          CREATE TABLE paths (id INTEGER PRIMARY KEY, value TEXT UNIQUE NOT NULL);
          INSERT INTO tasks (id, name, parent_id, position) VALUES
              (1, 'First root', NULL, 0), (2, 'Second root', NULL, 1), (3, 'Third root', NULL, 2),
@@ -21,6 +23,75 @@ fn column(connection: &rusqlite::Connection, parent_id: Option<i64>) -> Vec<(i64
     ).unwrap();
     statement.query_map([parent_id], |row| Ok((row.get(0)?, row.get(1)?)))
         .unwrap().collect::<rusqlite::Result<_>>().unwrap()
+}
+
+#[test]
+fn subtree_includes_root_and_all_descendants_with_task_details() {
+    let connection = database();
+    connection.execute(
+        "update tasks set description = 'Details', deadline = 123, is_done = 1, created_at = 42 where id = 4",
+        [],
+    ).unwrap();
+    let tasks = task_subtree(&connection, 1).unwrap();
+    assert_eq!(tasks.iter().map(|task| task.id).collect::<Vec<_>>(), vec![1, 4, 5, 6]);
+    assert!(tasks[0].has_children);
+    let child = &tasks[1];
+    assert_eq!(child.name, "First child");
+    assert_eq!(child.description.as_deref(), Some("Details"));
+    assert_eq!(child.parent_id, Some(1));
+    assert_eq!(child.deadline, Some(123));
+    assert!(child.is_done);
+    assert_eq!(child.created_at, 42);
+    assert_eq!(child.position, 0);
+    assert!(child.has_children);
+    assert!(!tasks[2].has_children);
+    assert!(!tasks[3].has_children);
+    assert_eq!(task_subtree(&connection, 4).unwrap().iter().map(|task| task.id).collect::<Vec<_>>(), vec![4, 6]);
+    assert_eq!(task_subtree(&connection, 3).unwrap().len(), 1);
+}
+
+#[test]
+fn subtree_keeps_root_first_and_orders_siblings_by_position_then_id() {
+    let connection = database();
+    connection.execute_batch(
+        "insert into tasks(id, name, parent_id, position) values
+             (8, 'Later sibling', 4, 1), (9, 'Same position', 4, 0);
+         update tasks set position = 10 where id = 4;"
+    ).unwrap();
+    let tasks = task_subtree(&connection, 4).unwrap();
+    assert_eq!(tasks.iter().map(|task| task.id).collect::<Vec<_>>(), vec![4, 6, 9, 8]);
+}
+
+#[test]
+fn subtree_traverses_deep_hierarchies_without_a_depth_limit() {
+    let mut connection = database();
+    let transaction = connection.transaction().unwrap();
+    let mut parent_id = 6;
+    for id in 8..=1507 {
+        transaction.execute(
+            "insert into tasks(id, name, parent_id, position) values (?1, 'Deep child', ?2, 0)",
+            rusqlite::params![id, parent_id],
+        ).unwrap();
+        parent_id = id;
+    }
+    transaction.commit().unwrap();
+    let tasks = task_subtree(&connection, 1).unwrap();
+    assert_eq!(tasks.len(), 1504);
+    let leaf = tasks.iter().find(|task| task.id == 1507).unwrap();
+    assert_eq!(leaf.parent_id, Some(1506));
+    assert!(!leaf.has_children);
+}
+
+#[test]
+fn subtree_rejects_missing_roots_and_cycles_without_affecting_other_subtrees() {
+    let connection = database();
+    assert!(matches!(task_subtree(&connection, 99), Err(message) if message == "Task no longer exists"));
+    connection.execute("update tasks set parent_id = 6 where id = 1", []).unwrap();
+    assert!(matches!(task_subtree(&connection, 1), Err(message) if message == "Task hierarchy contains a cycle"));
+    assert!(task_subtree(&connection, 4).is_err());
+    assert_eq!(task_subtree(&connection, 2).unwrap().len(), 2);
+    connection.execute("update tasks set parent_id = 5 where id = 5", []).unwrap();
+    assert!(task_subtree(&connection, 5).is_err());
 }
 
 #[test]

@@ -3,9 +3,11 @@ import { FormEvent, useEffect, useRef, useState } from "react";
 import RepeatingTaskFields, { newRepeatingTaskDraft, repeatingTaskPayload } from "./repeatingTaskFields";
 import { useMainStore } from "./store";
 import { CalendarSync, Plus } from "lucide-react";
+import { RepeatingTask } from "./repeatingTaskDates";
+import { useTaskEditorActivity } from "./taskEditorActivity";
 
-export default function AddRepeatingTask({ taskId, taskName, disabled = false }: {
-  taskId: number, taskName: string, disabled?: boolean
+export default function AddRepeatingTask({ taskId, taskName, disabled = false, onAdded }: {
+  taskId: number, taskName: string, disabled?: boolean, onAdded?: (schedule: RepeatingTask) => void
 }) {
   const [isOpen, setIsOpen] = useState(false)
   const [draft, setDraft] = useState(() => newRepeatingTaskDraft(taskName))
@@ -14,6 +16,7 @@ export default function AddRepeatingTask({ taskId, taskName, disabled = false }:
   const saving = useRef(false)
   const mounted = useRef(true)
   const setSidebarTabState = useMainStore(state => state.setSidebarTabState)
+  useTaskEditorActivity(isSaving)
 
   useEffect(() => {
     mounted.current = true
@@ -27,8 +30,14 @@ export default function AddRepeatingTask({ taskId, taskName, disabled = false }:
     setIsSaving(true)
     setError(null)
     try {
-      await invoke("add_repeating_task", { taskId, repeating: repeatingTaskPayload(draft) })
-      if (mounted.current) setSidebarTabState("repeating_tasks")
+      const repeating = repeatingTaskPayload(draft)
+      const id = await invoke<number>("add_repeating_task", { taskId, repeating })
+      if (mounted.current) {
+        if (onAdded) {
+          onAdded({ id, taskId, ...repeating, completedDates: [] })
+          setIsOpen(false)
+        } else setSidebarTabState("repeating_tasks")
+      }
     } catch (e) {
       if (mounted.current) setError(String(e))
     } finally {

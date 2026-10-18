@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import { Trash2 } from "lucide-react";
+import { Network, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Book, DbPath, Task, useMainStore } from "./store";
 import { RepeatingTask } from "./repeatingTaskDates";
@@ -7,6 +7,7 @@ import AddRepeatingTask from "./addRepeatingTask";
 import EditableTaskText from "./editableTaskText";
 import { AddBook, TaskDeadline } from "./taskAttachmentForms";
 import { TaskBookCard, TaskScheduleCard } from "./taskAttachmentCards";
+import { useTaskEditorActivity } from "./taskEditorActivity";
 
 export default function ActiveTaskScreen() {
   const activeTask = useMainStore(state => state.activeTask)
@@ -15,7 +16,9 @@ export default function ActiveTaskScreen() {
     : <div className="sidebarMessage">Select a task to view its details.</div>
 }
 
-function TaskDetails({ task }: { task: Task }) {
+export function TaskDetails({ task, embedded = false, onDeleted }: {
+  task: Task, embedded?: boolean, onDeleted?: () => void
+}) {
   const [books, setBooks] = useState<Book[]>([])
   const [schedules, setSchedules] = useState<RepeatingTask[]>([])
   const [isLoading, setIsLoading] = useState(true)
@@ -23,6 +26,7 @@ function TaskDetails({ task }: { task: Task }) {
   const [deleteError, setDeleteError] = useState<string | null>(null)
   const [isDeleting, setIsDeleting] = useState(false)
   const deleting = useRef(false)
+  useTaskEditorActivity(isDeleting)
 
   useEffect(() => {
     let cancelled = false
@@ -57,6 +61,7 @@ function TaskDetails({ task }: { task: Task }) {
         if (state.activeTask?.id === task.id) state.setActiveTask(null)
         state.setTasksChangeBeenHandled(false)
       }
+      onDeleted?.()
       // Removing a task also removes any saved routes ending in its subtree.
       const paths = await invoke<DbPath[]>("get_paths")
       useMainStore.getState().setSavedPaths(paths)
@@ -70,6 +75,10 @@ function TaskDetails({ task }: { task: Task }) {
 
   return (
     <div className="activeTaskDetails">
+      {!embedded && <button className="taskButton attachmentAddButton" type="button"
+        onClick={() => { void useMainStore.getState().openMindmap(task.id) }}>
+        <Network size={15} aria-hidden="true" /><span>Open mindmap</span>
+      </button>}
       <fieldset className="taskFields taskDetailsCard">
         <legend>Task</legend>
         <EditableTaskText taskId={task.id} field="name" value={task.name} />
@@ -90,9 +99,11 @@ function TaskDetails({ task }: { task: Task }) {
       <AddBook taskId={task.id} taskName={task.name} disabled={isLoading}
         onAdded={book => setBooks(current => [...current, book])} />
       {schedules.map(schedule => <TaskScheduleCard key={schedule.id} schedule={schedule}
+        embedded={embedded}
         onChanged={updated => setSchedules(current => current.map(value => value.id === updated.id ? updated : value))}
         onRemoved={() => setSchedules(current => current.filter(value => value.id !== schedule.id))} />)}
-      {schedules.length === 0 && <AddRepeatingTask taskId={task.id} taskName={task.name} disabled={isLoading || !!attachmentError} />}
+      {schedules.length === 0 && <AddRepeatingTask taskId={task.id} taskName={task.name} disabled={isLoading || !!attachmentError}
+        onAdded={embedded ? schedule => setSchedules(current => [...current, schedule]) : undefined} />}
       <div className="taskDeleteAction">
         <button className="taskButton isDanger" type="button" disabled={isDeleting} onClick={() => { void handleDelete() }}>
           <Trash2 size={14} aria-hidden="true" />{isDeleting ? "Deleting…" : "Delete task"}
@@ -103,11 +114,12 @@ function TaskDetails({ task }: { task: Task }) {
   )
 }
 
-function TaskCompletionCheckbox({ taskId, isDone }: { taskId: number, isDone: boolean }) {
+export function TaskCompletionCheckbox({ taskId, isDone }: { taskId: number, isDone: boolean }) {
   const updateTask = useMainStore(state => state.updateTask)
   const [isSaving, setIsSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const saving = useRef(false)
+  useTaskEditorActivity(isSaving)
 
   const handleChange = async (nextIsDone: boolean) => {
     if (saving.current) return

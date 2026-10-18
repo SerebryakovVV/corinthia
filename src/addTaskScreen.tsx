@@ -1,12 +1,15 @@
 import { invoke } from "@tauri-apps/api/core";
 import { BookOpenText, CalendarSync } from "lucide-react";
 import { FormEvent, useId, useRef, useState } from "react";
-import { useMainStore } from "./store";
+import { Task, useMainStore } from "./store";
 import BookFields, { bookPayload, newBookDraft } from "./bookFields";
 import DeadlineFields, { deadlinePayload } from "./deadlineFields";
 import RepeatingTaskFields, { newRepeatingTaskDraft, repeatingTaskPayload } from "./repeatingTaskFields";
+import { useTaskEditorActivity } from "./taskEditorActivity";
 
-export default function AddTaskScreen() {
+export default function AddTaskScreen({ parent, onAdded, onCancel, autoFocus = true }: {
+  parent?: Task, onAdded?: () => void, onCancel?: () => void, autoFocus?: boolean
+} = {}) {
   const id = useId()
   const [formName, setFormName] = useState("")
   const [formDescription, setFormDescription] = useState("")
@@ -24,6 +27,7 @@ export default function AddTaskScreen() {
   const setTasksChangeBeenHandled = useMainStore(state => state.setTasksChangeBeenHandled)
 
   const handleClose = () => {
+    if (onCancel) { onCancel(); return }
     useMainStore.setState({ isAdding: false, sidebarTabState: "active_task" })
   }
 
@@ -36,13 +40,14 @@ export default function AddTaskScreen() {
     try {
       if (!formName.trim()) throw new Error("Enter a task name.")
       await invoke("add_task", {
-        name: formName.trim(), description: formDescription, parentId: newTaskParentId,
+        name: formName.trim(), description: formDescription, parentId: parent?.id ?? newTaskParentId,
         deadline: formDeadline ? deadlinePayload(formDeadline) : null,
         book: isBook ? bookPayload(bookDraft) : null,
         repeating: isRepeating ? repeatingTaskPayload(repeatingDraft) : null
       })
-      handleClose()
       setTasksChangeBeenHandled(false)
+      if (onAdded) onAdded()
+      else handleClose()
     } catch (e) {
       setError(String(e))
     } finally {
@@ -52,14 +57,15 @@ export default function AddTaskScreen() {
   }
 
   const busy = isSubmitting || isPickingBook
+  useTaskEditorActivity(busy)
   return (
     <form className="taskForm" onSubmit={handleAdd}>
       <h2 className="taskScreenHeading">Add task</h2>
-      <p className="taskScreenContext">In <span>{newTaskParentName}</span></p>
+      <p className="taskScreenContext">In <span>{parent?.name ?? newTaskParentName}</span></p>
       <fieldset className="taskFields" disabled={busy}>
         <legend>Task details</legend>
         <label htmlFor={id + "-name"}>Name</label>
-        <input id={id + "-name"} type="text" placeholder="Task name" required autoFocus
+        <input id={id + "-name"} type="text" placeholder="Task name" required autoFocus={autoFocus}
           value={formName} onChange={e => setFormName(e.target.value)} />
         <label htmlFor={id + "-description"}>Description <span className="optionalField">· optional</span></label>
         <textarea id={id + "-description"} placeholder="Add a description…" rows={3}

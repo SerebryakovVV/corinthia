@@ -43,6 +43,11 @@ type mainStoreType = {
   newTaskParentName: string,
   tasksChangeBeenHandled: boolean,
   isAdding: boolean,
+  mindmapRootId: number | null,
+  mindmapTasks: Task[],
+  openMindmap: (taskId: number) => void,
+  closeMindmap: () => void,
+  setMindmapTasks: (tasks: Task[]) => void,
   setIsAdding: (isAdding: boolean) => void,
   setTasks: (tasks: Task[][]) => void,
   setActivePath: (activePath: ActivePath) => void,
@@ -67,6 +72,14 @@ export const useMainStore = create<mainStoreType>((set) => ({
   newTaskParentName: "",
   tasksChangeBeenHandled: true,
   isAdding: false,
+  mindmapRootId: null,
+  mindmapTasks: [],
+  openMindmap: taskId => set({ mindmapRootId: taskId, mindmapTasks: [], isAdding: false }),
+  closeMindmap: () => set({ mindmapRootId: null, mindmapTasks: [] }),
+  setMindmapTasks: mindmapTasks => set(state => ({
+    mindmapTasks,
+    activeTask: mindmapTasks.find(task => task.id === state.activeTask?.id) ?? state.activeTask,
+  })),
   setIsAdding: isAdding => set({isAdding}),
   setTasks: tasks => set({tasks}),
   setActivePath: activePath => set({activePath}),
@@ -79,6 +92,9 @@ export const useMainStore = create<mainStoreType>((set) => ({
       tasks: state.tasks.map(column => column.map(task =>
         task.id === taskId ? { ...task, ...updates } : task
       )),
+      mindmapTasks: state.mindmapTasks.map(task =>
+        task.id === taskId ? { ...task, ...updates } : task
+      ),
     })),
   updateActiveTask: updates =>
     set(state => ({

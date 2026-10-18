@@ -261,6 +261,55 @@ pub fn get_tasks_by_parent_id(
 
 
 #[tauri::command]
+pub fn get_task_subtree(
+    db: tauri::State<DbConnection>,
+    task_id: i64,
+) -> Result<Vec<Task>, String> {
+    let connection = db.0.lock().map_err(|e| e.to_string())?;
+    task_subtree(&connection, task_id)
+}
+
+
+fn task_subtree(connection: &rusqlite::Connection, task_id: i64) -> Result<Vec<Task>, String> {
+    // UNION deduplicates IDs, so even a corrupt cycle cannot recurse forever.
+    let mut statement = connection.prepare(
+        "with recursive subtree(id) as (
+             select id from tasks where id = ?1
+             union
+             select child.id from tasks as child
+             join subtree as parent on child.parent_id = parent.id
+         )
+         select t.id, t.name, t.description, t.parent_id, t.deadline, t.is_done,
+                t.created_at, t.position,
+                exists(select 1 from tasks as child where child.parent_id = t.id)
+         from tasks as t join subtree on subtree.id = t.id
+         order by (t.id = ?1) desc, t.parent_id, t.position, t.id"
+    ).map_err(|e| e.to_string())?;
+    let tasks = statement.query_map([task_id], |row| {
+        Ok(Task {
+            id: row.get(0)?,
+            name: row.get(1)?,
+            description: row.get(2)?,
+            parent_id: row.get(3)?,
+            deadline: row.get(4)?,
+            is_done: row.get(5)?,
+            created_at: row.get(6)?,
+            position: row.get(7)?,
+            has_children: row.get(8)?,
+        })
+    }).map_err(|e| e.to_string())?
+      .collect::<rusqlite::Result<Vec<Task>>>()
+      .map_err(|e| e.to_string())?;
+    let root = tasks.first().ok_or_else(|| "Task no longer exists".to_string())?;
+    // Every task has one parent, so a reachable cycle must include the subtree root.
+    if root.parent_id.is_some_and(|parent_id| tasks.iter().any(|task| task.id == parent_id)) {
+        return Err("Task hierarchy contains a cycle".to_string());
+    }
+    Ok(tasks)
+}
+
+
+#[tauri::command]
 pub fn get_tasks_with_deadlines(
     db: tauri::State<DbConnection>
 ) -> Result<Vec<Task>, String>

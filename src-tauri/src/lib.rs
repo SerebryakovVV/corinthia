@@ -23,6 +23,7 @@ pub fn run() {
             crate::db::move_task,
             crate::db::delete_task,
             crate::db::get_tasks_by_parent_id,
+            crate::db::get_task_subtree,
             crate::db::get_tasks_with_deadlines,
             crate::db::search_tasks,
             crate::db::add_task,

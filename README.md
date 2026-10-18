@@ -35,9 +35,29 @@ days. Weekday changes retain existing completion records and the start date.
 Selecting a task from search, deadlines, or repeating schedules reveals its full
 path in the columns.
 
+## Task mindmaps
+
+Select a task and click **Open mindmap** in its active-task sidebar to see that
+task and every descendant in a full-window view. Branches are balanced across
+four directions; connectors use right angles and cards stay in fixed positions.
+Drag the background to pan, use the scroll wheel or zoom controls to zoom,
+and use **Fit** to show the complete subtree. There is extra space around the
+map so even its outermost cards can be brought to the center. **Jump to task** opens any
+node at a readable scale. **Back to tasks** restores the columns and sidebar.
+
+Expand **Details & attachments** on a node to edit its title, description,
+completion, deadline, books (including pages read), and repeating schedule with
+weekly completion history. Details unfold in place with a short animation; only
+obstructing cards move aside. Scroll inside an open card to read longer content.
+Adding a child opens a separate connected draft card, which becomes the new
+task when saved. Nodes also support deleting tasks.
+All edits use the same database commands as the sidebar and remain synchronized
+when returning to it. Attachments load only when their node is expanded.
+
 ## Verification
 
-Run `npm test` for calendar and week-boundary tests, `npm run build` for the frontend,
+Run `npm test` for calendar, task navigation, drag/drop, and mindmap layout/camera tests;
+`npm run build` for the frontend;
 and `cargo test --offline --lib` from `src-tauri` for SQLite persistence tests.
 
 With `npm run dev` running, open `/tests/repeatingTasks.preview.html` for a browser
@@ -47,3 +67,9 @@ Use `?view=active&failText=1&failBook=1` to check inline editing and book-save r
 Use `?view=active&failAttachment=1` for attachment mutation failure and retry,
 or `?view=search` / `?view=deadlines` to verify task-path navigation.
 This fixture uses memory-only test data and does not access the application database.
+
+Open `/tests/mindmap.preview.html` to check launching the map from the sidebar,
+or add `?view=mindmap` to start with a 13-task subtree. `single=1` and `deep=1`
+exercise a leaf task and a long descendant chain. `failLoad=1`, `failText=1`,
+`failBookPages=1`, and `slowSave=1` exercise error recovery and pending saves.
+This fixture also uses only in-memory tasks, books, and schedules.

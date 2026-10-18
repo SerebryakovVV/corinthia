@@ -7,7 +7,7 @@ import {
 } from "./repeatingTaskDates";
 import { useTaskSelection } from "./useTaskSelection";
 
-function useToday() {
+export function useToday() {
   const [today, setToday] = useState(() => localDay(Date.now() / 1000))
   useEffect(() => {
     let timeout: ReturnType<typeof setTimeout>
@@ -84,6 +84,20 @@ type WeekTransition = { from: number, to: number, direction: -1 | 1 }
 function RepeatingTaskItem({ task, today, selecting, onSelect }: {
   task: RepeatingTask, today: number, selecting: boolean, onSelect: () => void
 }) {
+  return (
+    <li className="repeatingTaskItem" aria-label={task.name}>
+      <h3 className="repeatingTaskName">
+        <button type="button" aria-label={`Open task for ${task.name}`} disabled={selecting} onClick={onSelect}>{task.name}</button>
+      </h3>
+      <RepeatingTaskHistory task={task} today={today} />
+    </li>
+  )
+}
+
+export function RepeatingTaskHistory({ task, today, onChanged, disabled = false, onSavingChange }: {
+  task: RepeatingTask, today: number, onChanged?: (schedule: RepeatingTask) => void,
+  disabled?: boolean, onSavingChange?: (saving: boolean) => void
+}) {
   const currentWeek = mondayOfWeek(today)
   const [week, setWeek] = useState(currentWeek)
   const [transition, setTransition] = useState<WeekTransition | null>(null)
@@ -125,40 +139,41 @@ function RepeatingTaskItem({ task, today, selecting, onSelect }: {
   }
 
   const navigate = (direction: -1 | 1) => {
-    if (moving.current || saving.current || !canNavigateWeek(week, direction, task.startDate, today)) return
+    if (disabled || moving.current || saving.current || !canNavigateWeek(week, direction, task.startDate, today)) return
     moving.current = true
     setTransition({ from: week, to: addCalendarDays(week, direction * 7), direction })
   }
 
   const toggleCompletion = async (date: number) => {
-    if (saving.current || moving.current || date > today
+    if (disabled || saving.current || moving.current || date > today
       || repeatingDayState(task, date, today, completedDays) === "inactive") return
     const completed = !completedDays.has(date)
     saving.current = true
     setIsSaving(true)
+    onSavingChange?.(true)
     setError(null)
     try {
       await invoke("set_repeating_task_completed", { repeatingTaskId: task.id, date, completed })
-      setCompletedDates(dates => completed
-        ? [...dates, date]
-        : dates.filter(value => localDay(value) !== date))
+      const nextDates = completed
+        ? [...completedDates, date]
+        : completedDates.filter(value => localDay(value) !== date)
+      setCompletedDates(nextDates)
+      onChanged?.({ ...task, completedDates: nextDates })
     } catch (e) {
       setError(String(e))
     } finally {
       saving.current = false
       setIsSaving(false)
+      onSavingChange?.(false)
     }
   }
 
   const displayedWeek = transition?.to ?? week
   return (
-    <li className="repeatingTaskItem" aria-label={task.name}>
-      <h3 className="repeatingTaskName">
-        <button type="button" aria-label={`Open task for ${task.name}`} disabled={selecting} onClick={onSelect}>{task.name}</button>
-      </h3>
+    <div className="repeatingTaskHistory" aria-label={`Completion history for ${task.name}`}>
       <button type="button" className="repeatingWeekNavigation"
         aria-label={`Previous week for ${task.name}`} title="Previous week"
-        disabled={!!transition || isSaving || !canNavigateWeek(week, -1, task.startDate, today)}
+        disabled={disabled || !!transition || isSaving || !canNavigateWeek(week, -1, task.startDate, today)}
         onClick={() => navigate(-1)}>
         <ChevronUp size={16} aria-hidden="true" />
       </button>
@@ -174,7 +189,7 @@ function RepeatingTaskItem({ task, today, selecting, onSelect }: {
           className={`repeatingWeekLayer${transition ? ` isIncoming ${transition.direction === -1 ? "toPrevious" : "toNext"}` : ""}`}
           onAnimationEnd={finishTransition}>
           <WeekRow task={task} week={displayedWeek} today={today} completedDays={completedDays}
-            disabled={isSaving || !!transition} onToggle={toggleCompletion} />
+            disabled={disabled || isSaving || !!transition} onToggle={toggleCompletion} />
         </div>
       </div>
       <span className="visuallyHidden" aria-live="polite" aria-atomic="true">
@@ -182,12 +197,12 @@ function RepeatingTaskItem({ task, today, selecting, onSelect }: {
       </span>
       <button type="button" className="repeatingWeekNavigation"
         aria-label={`Next week for ${task.name}`} title="Next week"
-        disabled={!!transition || isSaving || !canNavigateWeek(week, 1, task.startDate, today)}
+        disabled={disabled || !!transition || isSaving || !canNavigateWeek(week, 1, task.startDate, today)}
         onClick={() => navigate(1)}>
         <ChevronDown size={16} aria-hidden="true" />
       </button>
       {error && <div className="sidebarMessage isError" role="alert">{error}</div>}
-    </li>
+    </div>
   )
 }
 
