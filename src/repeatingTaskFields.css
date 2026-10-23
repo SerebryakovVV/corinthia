@@ -1,0 +1,41 @@
+.repeatingFields.isInline { margin: 0; padding: 0; border: 0; }
+.repeatingFields.isInline > label:first-of-type { margin-top: 6px; }
+.repeatingFields > select,
+.repeatingNumberRow > input {
+  min-width: 0;
+  box-sizing: border-box;
+  padding: 5px 7px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--surface);
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+}
+.repeatingFields > select { display: block; width: 100%; margin-top: 4px; }
+.repeatingNumberRow { display: flex; align-items: center; gap: 7px; margin-top: 10px; font-size: 13px; }
+.repeatingNumberRow > label { flex: 1; }
+.repeatingNumberRow > input { width: 62px; flex: 0 0 62px; }
+.repeatingNumberRow > span { width: 58px; color: #65758a; }
+.repeatingMonthPicker { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; margin-top: 6px; }
+.repeatingMonthPicker button {
+  min-height: 27px;
+  padding: 3px 0;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--surface);
+  color: #65758a;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.repeatingMonthPicker button[aria-pressed="true"] { border-color: #88a6cc; background: var(--selection); color: var(--accent); }
+.repeatingMonthPicker button:hover:enabled,
+.repeatingFields .repeatingWeekdayPicker button:hover:enabled { background: var(--selection); color: var(--accent); }
+.repeatingFields:disabled .repeatingMonthPicker button,
+.repeatingFields:disabled select { opacity: 0.65; cursor: default; }
+.repeatingFields select:focus-visible,
+.repeatingMonthPicker button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.repeatingEditNote { margin: 9px 0 0; color: #738196; font-size: 12px; line-height: 1.45; }
+.attachmentHistoryButton { margin-top: 7px; }
+.attachmentDaysButton .attachmentScheduleEdit { flex: 0 0 auto; color: var(--accent); }

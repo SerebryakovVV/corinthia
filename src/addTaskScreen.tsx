@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import { BookOpenText, CalendarSync } from "lucide-react";
+import { BookOpenText } from "lucide-react";
 import { FormEvent, useId, useRef, useState } from "react";
 import { Task, useMainStore } from "./store";
 import BookFields, { bookPayload, newBookDraft } from "./bookFields";
@@ -86,7 +86,7 @@ export default function AddTaskScreen({ parent, onAdded, onCancel, autoFocus = t
           setIsRepeating(e.target.checked)
           if (e.target.checked && !repeatingDraft.name) setRepeatingDraft({ ...repeatingDraft, name: formName })
         }} />
-        <CalendarSync size={15} aria-hidden="true" />Repeating task
+        Repeating task
       </label>
       {isRepeating && <RepeatingTaskFields draft={repeatingDraft} onChange={setRepeatingDraft} disabled={busy} />}
       {error && <div className="sidebarMessage isError" role="alert">{error}</div>}

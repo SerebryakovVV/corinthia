@@ -1,5 +1,5 @@
 // Local UI fixture: no calls to Tauri or the user's database.
-import { addCalendarDays, localDay, mondayOfWeek } from "../src/repeatingTaskDates.ts";
+import { addCalendarDays, completionCount, isScheduled, localDay, mondayOfWeek, scheduleForDate, taskSchedule } from "../src/repeatingTaskDates.ts";
 import { useMainStore } from "../src/store.ts";
 export async function mountTaskPreviewFixture(seed = {}) {
   const today = localDay(Date.now() / 1000);
@@ -7,9 +7,16 @@ export async function mountTaskPreviewFixture(seed = {}) {
   const schedules = structuredClone(seed.schedules ?? [
     { id: 1, name: "Morning exercise", taskId: 1, startDate: addCalendarDays(monday, -12), days: 356,
       completedDates: [addCalendarDays(monday, 2)] },
-    { id: 2, name: "Read every day", taskId: 2, startDate: addCalendarDays(monday, 2), days: 1234567,
-      completedDates: [] }
+    { id: 2, name: "Read every day", taskId: 2, startDate: addCalendarDays(monday, -50), days: 1234567,
+      schedule: { frequency: "daily", days: [], monthDays: [], target: 1, interval: 1, timesPerDay: 2 },
+      completedDates: [addCalendarDays(today, -2)],
+      completionCounts: [{ date: addCalendarDays(today, -2), count: 2 }, { date: today, count: 1 }] }
   ]);
+  for (const task of schedules) {
+    task.schedule ??= taskSchedule(task);
+    task.scheduleVersions ??= [{ from: task.startDate, schedule: structuredClone(task.schedule) }];
+    task.completionCounts ??= task.completedDates.map(date => ({ date: localDay(date), count: 1 }));
+  }
   const tasks = structuredClone(seed.tasks ?? [
     { id: 10, name: "Health", description: "Habits and wellbeing.", parentId: null, position: 0 },
     { id: 1, name: "Exercise", description: "Move for twenty minutes.\nA little progress every day.", parentId: 10, position: 0 },
@@ -171,6 +178,32 @@ export async function mountTaskPreviewFixture(seed = {}) {
         schedule.days = args.days;
         return 1;
       }
+      if (command === "set_repeating_task_schedule") {
+        checkAttachmentSave();
+        const task = findSchedule(args.repeatingTaskId);
+        const from = Math.max(task.startDate, addCalendarDays(today, 1));
+        const active = [...task.scheduleVersions].reverse().find(version => version.from < from);
+        task.scheduleVersions = task.scheduleVersions.filter(version => version.from < from);
+        if (!active || JSON.stringify(active.schedule) !== JSON.stringify(args.schedule)) {
+          task.scheduleVersions.push({ from, schedule: structuredClone(args.schedule) });
+        }
+        task.schedule = structuredClone(args.schedule);
+        return 1;
+      }
+      if (command === "set_repeating_task_count") {
+        if (params.has("slowSave")) await new Promise(resolve => setTimeout(resolve, 600));
+        if (failCompletion) { failCompletion = false; throw new Error("Test completion could not be saved."); }
+        const task = findSchedule(args.repeatingTaskId);
+        const date = localDay(args.date);
+        const target = scheduleForDate(task, date)?.timesPerDay ?? 1;
+        if (date > today || (!isScheduled(task, date) && completionCount(task, date) === 0)) throw new Error("This task is not scheduled for that date.");
+        if (args.count < 0 || args.count > target) throw new Error("Invalid check-in count.");
+        task.completedDates = task.completedDates.filter(value => localDay(value) !== date);
+        if (args.count >= target) task.completedDates.push(date);
+        task.completionCounts = (task.completionCounts ?? []).filter(value => localDay(value.date) !== date);
+        if (args.count > 0) task.completionCounts.push({ date, count: args.count });
+        return;
+      }
       if (command === "delete_repeating_task") {
         checkAttachmentSave();
         const schedule = findSchedule(args.repeatingTaskId);
@@ -190,7 +223,8 @@ export async function mountTaskPreviewFixture(seed = {}) {
         checkSchedule(args.repeating);
         if (schedules.some(schedule => schedule.taskId === args.taskId)) throw new Error("This task already has a repeating schedule.");
         const id = nextId(schedules);
-        schedules.push({ id, taskId: args.taskId, ...args.repeating, completedDates: [] });
+        schedules.push({ id, taskId: args.taskId, ...args.repeating, completedDates: [], completionCounts: [],
+          scheduleVersions: [{ from: args.repeating.startDate, schedule: args.repeating.schedule }] });
         return id;
       }
       if (command === "add_task") {
@@ -203,7 +237,8 @@ export async function mountTaskPreviewFixture(seed = {}) {
           position: tasks.filter(task => task.parentId === args.parentId).length, hasChildren: false });
         if (args.book) books.push({ id: nextId(books), taskId: id, ...args.book, currentPages: 0 });
         if (args.repeating) schedules.push({ id: nextId(schedules), taskId: id,
-          ...args.repeating, completedDates: [] });
+          ...args.repeating, completedDates: [], completionCounts: [],
+          scheduleVersions: [{ from: args.repeating.startDate, schedule: args.repeating.schedule }] });
         refreshChildren();
         return 1;
       }

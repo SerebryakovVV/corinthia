@@ -2,7 +2,6 @@ import { invoke } from "@tauri-apps/api/core";
 import { FormEvent, useEffect, useRef, useState } from "react";
 import RepeatingTaskFields, { newRepeatingTaskDraft, repeatingTaskPayload } from "./repeatingTaskFields";
 import { useMainStore } from "./store";
-import { CalendarSync, Plus } from "lucide-react";
 import { RepeatingTask } from "./repeatingTaskDates";
 import { useTaskEditorActivity } from "./taskEditorActivity";
 
@@ -60,6 +59,6 @@ export default function AddRepeatingTask({ taskId, taskName, disabled = false, o
       setDraft(newRepeatingTaskDraft(taskName))
       setError(null)
       setIsOpen(true)
-    }}><CalendarSync size={15} aria-hidden="true" /><span>Add repeating schedule</span><Plus size={14} aria-hidden="true" /></button>
+    }}><span>Add repeating schedule</span></button>
   )
 }

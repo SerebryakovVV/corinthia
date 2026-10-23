@@ -1,9 +1,9 @@
 import { invoke } from "@tauri-apps/api/core";
 import { openPath } from "@tauri-apps/plugin-opener";
-import { ExternalLink, Pencil, Trash2 } from "lucide-react";
-import { FormEvent, useEffect, useId, useRef, useState } from "react";
-import { WeekdayPicker } from "./repeatingTaskFields";
-import { RepeatingTask, weekdays } from "./repeatingTaskDates";
+import { ExternalLink, Trash2 } from "lucide-react";
+import { FormEvent, useEffect, useRef, useState } from "react";
+import RepeatingTaskFields from "./repeatingTaskFields";
+import { localDay, RepeatingTask, repeatingScheduleLabel, repeatingTaskDraft, repeatingTaskPayload, scheduleForDate, taskSchedule } from "./repeatingTaskDates";
 import { Book, useMainStore } from "./store";
 import { RepeatingTaskHistory, useToday } from "./repeatingTasks";
 import { useTaskEditorActivity } from "./taskEditorActivity";
@@ -160,31 +160,35 @@ export function TaskBookCard({ book, onChanged, onRemoved }: {
 export function TaskScheduleCard({ schedule, onChanged, onRemoved, embedded = false }: {
   schedule: RepeatingTask, onChanged: (schedule: RepeatingTask) => void, onRemoved: () => void, embedded?: boolean
 }) {
-  const id = useId()
   const [isEditing, setIsEditing] = useState(false)
-  const [days, setDays] = useState<number[]>([])
+  const [draft, setDraft] = useState(() => repeatingTaskDraft(schedule))
   const [isSaving, setIsSaving] = useState(false)
   const [isHistorySaving, setIsHistorySaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const saving = useRef(false)
   const mounted = useMounted()
-  const setSidebarTabState = useMainStore(state => state.setSidebarTabState)
+  const openRepeatingHistory = useMainStore(state => state.openRepeatingHistory)
   const today = useToday()
   useTaskEditorActivity(isSaving || isHistorySaving)
-  const dayNames = weekdays.filter((_, index) => String(schedule.days).includes(String(index + 1)))
-    .map(day => day.name.slice(0, 3)).join(" · ")
+  const scheduleLabel = repeatingScheduleLabel(scheduleForDate(schedule, today) ?? taskSchedule(schedule))
+  const pending = schedule.scheduleVersions?.find(version => localDay(version.from) > today)
 
   const save = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     if (saving.current || isHistorySaving) return
-    if (days.length === 0) { setError("Choose at least one weekday."); return }
     saving.current = true
     setIsSaving(true)
     setError(null)
-    const encodedDays = Number([...days].sort((a, b) => a - b).join(""))
     try {
-      await invoke("set_repeating_task_days", { repeatingTaskId: schedule.id, days: encodedDays })
-      if (mounted.current) { onChanged({ ...schedule, days: encodedDays }); setIsEditing(false) }
+      const repeating = repeatingTaskPayload(draft)
+      await invoke("set_repeating_task_schedule", { repeatingTaskId: schedule.id, schedule: repeating.schedule })
+      const schedules = await invoke<RepeatingTask[]>("get_repeating_tasks")
+      const updated = schedules.find(value => value.id === schedule.id)
+      if (mounted.current) {
+        if (updated) onChanged(updated)
+        else onRemoved()
+        setIsEditing(false)
+      }
     } catch (e) {
       if (mounted.current) setError(String(e))
     } finally {
@@ -213,10 +217,7 @@ export function TaskScheduleCard({ schedule, onChanged, onRemoved, embedded = fa
     <fieldset className="taskFields attachmentCard" aria-busy={isSaving || isHistorySaving}>
       <legend>Repeating schedule</legend>
       <div className="attachmentHeader">
-        {embedded ? <span className="taskAttachmentLink">{schedule.name}</span> : (
-          <button className="taskAttachmentLink" type="button" aria-label={`View history for ${schedule.name}`}
-            disabled={isSaving || isHistorySaving} onClick={() => setSidebarTabState("repeating_tasks")}>{schedule.name}</button>
-        )}
+        <span className="taskAttachmentLink">{schedule.name}</span>
         <button className="attachmentIconButton isDanger" type="button" aria-label={`Remove repeating schedule ${schedule.name}`}
           title="Remove repeating schedule" disabled={isSaving || isHistorySaving} onClick={() => { void remove() }}>
           <Trash2 size={15} aria-hidden="true" />
@@ -224,21 +225,26 @@ export function TaskScheduleCard({ schedule, onChanged, onRemoved, embedded = fa
       </div>
       {isEditing ? (
         <form onSubmit={save}>
-          <div id={`${id}-days`} className="attachmentMeta">Repeat on</div>
-          <WeekdayPicker days={days} onChange={setDays} labelledBy={`${id}-days`} disabled={isSaving} />
+          <RepeatingTaskFields draft={draft} onChange={setDraft} disabled={isSaving} hideName hideStartDate />
+          <p className="repeatingEditNote">Changes apply from tomorrow. Previous history stays the same.</p>
           <div className="taskFormActions">
-            <button className="taskButton isPrimary" type="submit" disabled={isSaving}>Save days</button>
+            <button className="taskButton isPrimary" type="submit" disabled={isSaving}>Save schedule</button>
             <button className="taskButton" type="button" disabled={isSaving} onClick={() => { setIsEditing(false); setError(null) }}>Cancel</button>
           </div>
         </form>
       ) : (
-        <button className="attachmentDaysButton" type="button" aria-label={`Edit active days for ${schedule.name}`} disabled={isSaving || isHistorySaving}
+        <button className="attachmentDaysButton" type="button" aria-label={`Edit repeating schedule for ${schedule.name}`} title="Edit schedule" disabled={isSaving || isHistorySaving}
           onClick={() => {
-            setDays(String(schedule.days).split("").map(Number)); setError(null); setIsEditing(true)
-          }}><span>{dayNames}</span><Pencil size={13} aria-hidden="true" /></button>
+            setDraft(repeatingTaskDraft(schedule)); setError(null); setIsEditing(true)
+          }}><span>{scheduleLabel}</span><span className="attachmentScheduleEdit">Edit</span></button>
       )}
+      {!isEditing && pending && <p className="repeatingEditNote">
+        From {new Date(pending.from * 1000).toLocaleDateString(undefined, { day: "numeric", month: "short" })}: {repeatingScheduleLabel(pending.schedule)}
+      </p>}
       {embedded && <RepeatingTaskHistory task={schedule} today={today} onChanged={onChanged}
         disabled={isEditing || isSaving} onSavingChange={setIsHistorySaving} />}
+      {!isEditing && <button className="taskButton attachmentHistoryButton" type="button"
+        disabled={isSaving || isHistorySaving} onClick={() => openRepeatingHistory(schedule.id)}>History</button>}
       {error && <div className="sidebarMessage isError" role="alert">{error}</div>}
     </fieldset>
   )

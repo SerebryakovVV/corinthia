@@ -39,6 +39,8 @@ type mainStoreType = {
   activePath: ActivePath,   
   savedPaths: DbPath[],
   sidebarTabState: SidebarTab,
+  repeatingHistoryId: number | null,
+  openRepeatingHistory: (id: number) => void,
   newTaskParentId: number | null,
   newTaskParentName: string,
   tasksChangeBeenHandled: boolean,
@@ -71,6 +73,11 @@ export const useMainStore = create<mainStoreType>((set) => ({
   activePath: [null],
   savedPaths: [],
   sidebarTabState: "active_task",
+  repeatingHistoryId: null,
+  openRepeatingHistory: repeatingHistoryId => set({
+    repeatingHistoryId, sidebarTabState: "repeating_tasks", isAdding: false,
+    mindmapRootId: null, mindmapTasks: [], isCalendarOpen: false
+  }),
   newTaskParentId: null,
   newTaskParentName: "",
   tasksChangeBeenHandled: true,
@@ -109,7 +116,7 @@ export const useMainStore = create<mainStoreType>((set) => ({
             : null
     })),
   setActiveTask: activeTask => set({activeTask}),
-  setSidebarTabState: sidebarTabState => set({sidebarTabState}),
+  setSidebarTabState: sidebarTabState => set({sidebarTabState, repeatingHistoryId: null}),
   setNewTaskParentId: newTaskParentId => set({newTaskParentId}),
   setNewTaskParentName: newTaskParentName => set({newTaskParentName}),
   setTasksChangeBeenHandled: tasksChangeBeenHandled => set({tasksChangeBeenHandled}),

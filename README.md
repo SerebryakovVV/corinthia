@@ -9,19 +9,22 @@ This template should help get you started developing with Tauri, React and Types
 ## Repeating tasks
 
 Create a schedule using the **Repeating task** option when adding a task, or
-**Add repeating schedule** in the active task view. Select a name and weekdays;
-the start date is automatically the local date when saved. Each schedule has its
-own weekly history in the repeating-tasks tab. Click its name to open the attached
-task and its full path in the columns.
-The up/down controls slide the week row between the start week and the current week.
-Click a scheduled day through today to complete it or undo its completion.
+**Add repeating schedule** in the active task view. Choose every day, selected
+weekdays, a number of days per week, selected month dates (including Last), a
+number of days per month, or every X days. Week and month schedules can repeat
+every N weeks or months; every mode supports multiple check-ins per day and a
+start date. Dates missing from a month are skipped. Flexible day targets count
+distinct days after all daily check-ins and are clipped to available days in
+partial weeks or months.
+The repeating-tasks tab shows weekly check-ins. Click a schedule name to open its
+monthly history inside the sidebar, with the tab bar and saved paths still fixed.
+Select a past date or today to correct its check-in count. **Open task** reveals
+the attached task and its full path in the columns.
 
-The existing SQLite tables are used without migrations, including the
-`repeating_tast_id` column spelling. Weekdays are digits `1`–`7` (Monday–Sunday),
-so `356` means Wednesday, Friday, and Saturday. Dates use Unix seconds, following
-the app's existing convention, and are compared as local calendar days.
-New dates are stored at local midnight; existing history timestamps anywhere
-within the same local day count as a match.
+On startup, an idempotent SQLite migration adds schedule versions and per-day
+counts while preserving existing schedules and history, including the original
+`repeating_tast_id` spelling. Dates use Unix seconds and local calendar days;
+existing timestamps within a day count as a single legacy completion.
 
 The add-task and active-task screens share styled book, deadline, and repeating
 schedule fields. Books and deadlines can also be attached after task creation.
@@ -30,10 +33,10 @@ Enter saves the name, Ctrl+Enter saves a multiline description, and Escape cance
 Tasks can have one deadline, one repeating schedule, and multiple books. Use the
 trash buttons in the active task view to remove attachments; book files stay on
 disk, while removing a schedule also removes its completion history. Click a
-book's name to rename it, or a schedule's weekday summary to change its active
-days. Weekday changes retain existing completion records and the start date.
-Selecting a task from search, deadlines, or repeating schedules reveals its full
-path in the columns.
+book's name to rename it, or a schedule's summary to edit its repeat settings.
+Schedule changes begin tomorrow, keeping past settings and completion history.
+Selecting a task from search, deadlines, or a schedule's **Open task** action
+reveals its full path in the columns.
 
 The deadlines tab groups tasks into **Today**, **Next 7 days** (tomorrow through
 seven days ahead), and **The rest**, which also includes overdue deadlines.

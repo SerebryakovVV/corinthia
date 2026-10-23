@@ -15,6 +15,7 @@ pub fn run() {
     let connection = rusqlite::Connection::open(db_path).expect("Failed to open db");
     connection.execute("PRAGMA foreign_keys = ON", []).unwrap();
     connection.execute("create index if not exists idx_tasks_parent_id on tasks(parent_id)", []).unwrap();
+    repeating_tasks::migrate_repeating_tasks(&connection).expect("Failed to migrate repeating schedules");
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
@@ -38,6 +39,8 @@ pub fn run() {
             crate::repeating_tasks::delete_repeating_task,
             crate::repeating_tasks::set_repeating_task_days,
             crate::repeating_tasks::set_repeating_task_completed,
+            crate::repeating_tasks::set_repeating_task_schedule,
+            crate::repeating_tasks::set_repeating_task_count,
             crate::db::get_books_by_task_id,
             crate::db::set_book_current_pages,
             crate::db::get_task,

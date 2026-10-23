@@ -26,10 +26,11 @@ export default function Sidebar() {
   const sidebarTabState = useMainStore(state => state.sidebarTabState)
   const isAdding = useMainStore(state => state.isAdding)
   const activeTaskId = useMainStore(state => state.activeTask?.id)
+  const repeatingHistoryId = useMainStore(state => state.repeatingHistoryId)
 
   useLayoutEffect(() => {
     if (sidebarRef.current) sidebarRef.current.scrollTop = 0
-  }, [sidebarTabState, isAdding, activeTaskId])
+  }, [sidebarTabState, isAdding, activeTaskId, repeatingHistoryId])
   
   return(
     <div id="sidebar">

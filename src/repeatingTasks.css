@@ -1,0 +1,39 @@
+.repeatSummary { margin: 3px 0 12px; color: #748197; font-size: 12px; overflow-wrap: anywhere; }
+.repeatingTaskItem .repeatSummary { text-align: center; }
+.repeatingTaskList > .repeatingTaskItem:first-child { padding-top: 0px; }
+.repeatWeekHeading { display: flex; align-items: center; justify-content: space-between; color: #7b8da5; font-size: 11px; }
+.repeatNavigation { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; padding: 0; border: 0; border-radius: 5px; background: transparent; color: #748197; cursor: pointer; }
+.repeatNavigation:hover:enabled { background: var(--selection); color: var(--accent); }
+.repeatNavigation:disabled { opacity: .3; cursor: default; }
+.repeatWeekDays { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; margin-top: 3px; }
+.repeatWeekDays .repeatingDayCircle { width: 25px; height: 25px; font-size: 11px; font-variant-numeric: tabular-nums; }
+.repeatPeriodProgress { margin: 9px 0 0; color: #748197; font-size: 11px; text-align: center; }
+.repeatingDayCircle.isPartial, .repeatingLegendCircle.isPartial { border-color: #97b3d3; color: var(--accent); background: #dce8f7; }
+.repeatBack { margin: -4px 0 16px; padding: 2px 0; border: 0; background: none; color: #748197; font-size: 12px; cursor: pointer; }
+.repeatBack:hover { color: var(--accent); }
+.repeatHistoryDetail .taskScreenHeading { overflow-wrap: anywhere; }
+.repeatPending { margin: -4px 0 12px; color: #8a775a; font-size: 11px; }
+.repeatMonthHeading { display: flex; align-items: center; gap: 4px; margin: 24px 0 9px; }
+.repeatMonthHeading h3 { flex: 1; margin: 0; font-size: 14px; font-weight: 500; }
+.repeatMonthGrid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 5px; }
+.repeatMonthWeekday { padding: 3px 0 6px; text-align: center; color: #8290a2; font-size: 11px; }
+.repeatMonthDay { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; min-width: 0; height: 36px; border: 1px solid transparent; border-radius: 6px; background: transparent; color: #9da7b4; font-size: 12px; cursor: pointer; }
+.repeatMonthDay small { font-size: 8px; line-height: 9px; font-variant-numeric: tabular-nums; }
+.repeatMonthDay.isActive { background: #edf2f9; color: #56769b; }
+.repeatMonthDay.isPartial { background: #dce8f7; color: var(--accent); }
+.repeatMonthDay.isCompleted { background: #6b9b85; color: white; }
+.repeatMonthDay.isMissed { background: #f8e9e9; color: #b6656b; }
+.repeatMonthDay.isToday { border-color: #9bb0c9; }
+.repeatMonthDay[aria-pressed="true"] { outline: 2px solid var(--accent); outline-offset: 1px; }
+.repeatMonthDay:hover:enabled { box-shadow: 0 0 0 2px rgb(150 181 220 / 25%); }
+.repeatMonthDay:disabled { opacity: .35; cursor: default; }
+.repeatHistoryDetail .repeatingLegend { margin-top: 16px; justify-content: space-between; gap: 5px; }
+.repeatDayEditor { margin-top: 22px; padding-top: 15px; border-top: 1px solid var(--border); }
+.repeatDayEditor h3 { margin: 0 0 12px; font-size: 13px; font-weight: 500; }
+.repeatDayEditor .repeatPeriodProgress { text-align: left; }
+.repeatCountControl { display: flex; align-items: center; gap: 10px; }
+.repeatCountControl span { flex: 1; text-align: center; font-size: 12px; font-variant-numeric: tabular-nums; }
+.repeatCountControl .taskButton { min-width: 30px; }
+.repeatHistoryFooter { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; justify-content: space-between; margin-top: 24px; padding-top: 15px; border-top: 1px solid var(--border); }
+.repeatHistoryFooter > span { color: #8290a2; font-size: 11px; }
+.repeatNavigation:focus-visible, .repeatBack:focus-visible, .repeatMonthDay:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
