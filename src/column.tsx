@@ -1,7 +1,7 @@
 import ColumnAddTaskButton from "./columnAddTaskButton"
 import ColumnTask from "./columnTask"
 import type { Task } from "./store"
-import type { PointerEvent } from "react"
+import type { MouseEvent, PointerEvent } from "react"
 import type { TaskDragView } from "./useTaskDragDrop"
 
 
@@ -10,10 +10,13 @@ type ColumnProps = {
   siblingTasks: Task[],
   ready: boolean,
   dragView: TaskDragView | null,
-  onDragStart: (event: PointerEvent<HTMLButtonElement>, task: Task) => void
+  selectedIds: number[],
+  onDragStart: (event: PointerEvent<HTMLButtonElement>, task: Task) => void,
+  onSelect: (event: MouseEvent, task: Task, siblings: Task[]) => boolean,
+  onContextMenu: (event: MouseEvent, task: Task, siblings: Task[]) => void
 }
 
-export default function Column({columnIndex, siblingTasks, ready, dragView, onDragStart}: ColumnProps) {
+export default function Column({columnIndex, siblingTasks, ready, dragView, selectedIds, onDragStart, onSelect, onContextMenu}: ColumnProps) {
   return (
     <div className="column" data-column-index={columnIndex} data-ready={ready}>
        <div className="columnTasks" aria-busy={!ready}>
@@ -24,7 +27,10 @@ export default function Column({columnIndex, siblingTasks, ready, dragView, onDr
             task={task}
             columnIndex={columnIndex}
             onDragStart={onDragStart}
-            isDragging={dragView?.task.id === task.id}
+            onSelect={event => onSelect(event, task, siblingTasks)}
+            onContextMenu={event => onContextMenu(event, task, siblingTasks)}
+            isMultiSelected={selectedIds.includes(task.id)}
+            isDragging={dragView?.tasks.some(value => value.id === task.id) === true}
             isDragHover={dragView?.target?.valid === true && dragView.target.intoTaskId === task.id}
             />
         ))}  

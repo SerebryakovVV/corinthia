@@ -52,7 +52,8 @@
 .mindmapNotice.isError { color: #aa5059; background: #fff1f1; }
 .mindmapHint { padding: 7px 16px; border-top: 1px solid var(--border); background: #fff; color: #909aab; text-align: center; font-size: 11px; }
 .mindmapHint span { margin: 0 9px; }
-.mindmapNodeName:focus-visible, .mindmapJump:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
+.mindmapNodeName:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
+.mindmapJump:focus { border-color: var(--field-focus-border); outline: none; box-shadow: var(--field-focus-shadow); }
 @keyframes mindmapEditorAppear { from { opacity: 0; } to { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .mindmapNodeEditor { animation: none; } }
 @media (max-width: 850px) {

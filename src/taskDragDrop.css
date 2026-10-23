@@ -9,6 +9,7 @@
 body.isDraggingTask,
 body.isDraggingTask * { cursor: grabbing !important; user-select: none !important; }
 body.isMovingTask .columnTask { cursor: wait; }
+body.isDeletingTasks .columnTask { cursor: wait; }
 body.isDraggingTask .columnAddTaskButton { opacity: 0; pointer-events: none; }
 .columnLoading { padding: 6px 8px; color: #929baa; font-size: 12px; }
 .taskDropIndicator {
@@ -70,3 +71,64 @@ body.isDraggingTask .columnAddTaskButton { opacity: 0; pointer-events: none; }
 .taskMoveStatus { color: #65758a; }
 .columnError { display: flex; align-items: center; gap: 10px; color: #b44b50; }
 .columnError span { overflow-wrap: anywhere; }
+.columnTask.isMultiSelected {
+  background: #e1ecfb;
+  border-color: #a9c3e6;
+  color: var(--accent);
+}
+.columnTask.isMultiSelected:hover { background: #d8e6f9; }
+.columnTask.isMultiSelected.isDragHover { border-color: #749dce; }
+body.isSelectingTasks,
+body.isSelectingTasks * { user-select: none !important; cursor: crosshair !important; }
+.taskSelectionMarquee {
+  position: fixed;
+  z-index: 99;
+  pointer-events: none;
+  box-sizing: border-box;
+  border: 1px solid #749dce;
+  background: rgb(116 157 206 / 14%);
+}
+.taskSelectionStatus {
+  position: fixed;
+  z-index: 20;
+  bottom: 16px;
+  left: 12px;
+  max-width: calc(100vw - 380px);
+  padding: 6px 10px;
+  border: 1px solid #d8e3f1;
+  border-radius: 7px;
+  background: rgb(255 255 255 / 96%);
+  color: #65758a;
+  font-size: 11px;
+  pointer-events: none;
+}
+.taskSelectionMenu {
+  position: fixed;
+  z-index: 110;
+  box-sizing: border-box;
+  min-width: 176px;
+  max-width: min(300px, calc(100vw - 8px));
+  padding: 5px;
+  border: 1px solid #dbe2ec;
+  border-radius: 8px;
+  background: #fff;
+  box-shadow: 0 7px 24px rgb(35 56 82 / 16%);
+}
+.taskSelectionMenuCount { padding: 4px 8px 7px; color: #7a8492; font-size: 11px; }
+.taskSelectionDelete {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: #b44b50;
+  text-align: left;
+  cursor: pointer;
+}
+.taskSelectionDelete:hover,
+.taskSelectionDelete:focus-visible { outline: none; background: #fbedee; }
+.taskSelectionDelete:disabled { opacity: .6; cursor: wait; }
+.taskSelectionMenuError { padding: 6px 8px; color: #b44b50; font-size: 12px; overflow-wrap: anywhere; }

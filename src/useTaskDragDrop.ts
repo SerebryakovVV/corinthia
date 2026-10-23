@@ -4,9 +4,11 @@ import type { PointerEvent as ReactPointerEvent, RefObject } from "react"
 import { DbPath, Task, useMainStore } from "./store"
 import { beginTaskNavigation, isCurrentTaskNavigation } from "./taskNavigation"
 import { canDropInColumn, edgeScrollSpeed, finalDropPosition, taskDropZone, TaskDropTarget } from "./taskDragDrop"
+import { finalGroupDropPosition } from "./columnTaskSelection"
 
 type DragSession = {
   task: Task,
+  tasks: Task[],
   pointerId: number,
   startX: number,
   startY: number,
@@ -21,9 +23,15 @@ type DragSession = {
   frame: number
 }
 
-export type TaskDragView = { task: Task, x: number, y: number, target: TaskDropTarget | null }
+export type TaskDragView = { task: Task, tasks: Task[], x: number, y: number, target: TaskDropTarget | null }
 
-export function useTaskDragDrop(screenRef: RefObject<HTMLDivElement | null>) {
+export function useTaskDragDrop(screenRef: RefObject<HTMLDivElement | null>, options: {
+  getDragTasks: (task: Task) => Task[],
+  onMoved: (tasks: Task[], parentId: number | null) => void,
+  blocked: boolean
+}) {
+  const optionsRef = useRef(options)
+  optionsRef.current = options
   const session = useRef<DragSession | null>(null)
   const mounted = useRef(true)
   const moving = useRef(false)
@@ -69,7 +77,7 @@ export function useTaskDragDrop(screenRef: RefObject<HTMLDivElement | null>) {
       const rows = Array.from(column.querySelectorAll<HTMLElement>(".columnTask"))
       const list = column.querySelector<HTMLElement>(".columnTasks")!
       const bounds = list.getBoundingClientRect()
-      const valid = canDropInColumn(drag.task.id, activePath, columnIndex)
+      const valid = drag.tasks.every(task => canDropInColumn(task.id, activePath, columnIndex))
       const row = hit?.closest<HTMLElement>(".columnTask")
       let slot = siblings.length
       let top = rows.length ? rows[rows.length - 1].getBoundingClientRect().bottom + 1 : bounds.top + 10
@@ -81,7 +89,8 @@ export function useTaskDragDrop(screenRef: RefObject<HTMLDivElement | null>) {
         const zone = taskDropZone(drag.y, rect.top, rect.height)
         if (zone === "into") return {
           parentId: task.id, slot: 0, columnIndex, intoTaskId: task.id,
-          label: `Move into ${task.name}`, valid: valid && task.id !== drag.task.id
+          label: `Move ${drag.tasks.length > 1 ? `${drag.tasks.length} tasks ` : ""}into ${task.name}`,
+          valid: valid && !drag.tasks.some(source => source.id === task.id)
         }
         slot = index + (zone === "after" ? 1 : 0)
         top = zone === "before" ? rect.top - 1 : rect.bottom + 1
@@ -91,7 +100,8 @@ export function useTaskDragDrop(screenRef: RefObject<HTMLDivElement | null>) {
       }
       return {
         parentId, slot, columnIndex, valid,
-        label: parentId === drag.task.parentId ? "Reorder task" : parentId === null ? "Move to root" : "Move to this column",
+        label: parentId === drag.task.parentId ? `Reorder ${drag.tasks.length > 1 ? "tasks" : "task"}`
+          : parentId === null ? "Move to root" : "Move to this column",
         line: { left: bounds.left + 7, top: Math.min(top, bounds.bottom - 3), width: bounds.width - 14 }
       }
     }
@@ -123,7 +133,7 @@ export function useTaskDragDrop(screenRef: RefObject<HTMLDivElement | null>) {
           }, 550)
         }
       }
-      if (mounted.current) setDragView({ task: drag.task, x: drag.x, y: drag.y, target: drag.target })
+      if (mounted.current) setDragView({ task: drag.task, tasks: drag.tasks, x: drag.x, y: drag.y, target: drag.target })
     }
 
     const scrollFrame = () => {
@@ -172,6 +182,10 @@ export function useTaskDragDrop(screenRef: RefObject<HTMLDivElement | null>) {
       drag.y = event.clientY
       updateTarget(drag)
       const target = drag.target
+      const destinationPath = target ? [
+        ...useMainStore.getState().activePath.slice(0, target.columnIndex + 1),
+        ...(target.intoTaskId === undefined ? [] : [target.intoTaskId]), drag.task.id
+      ] : drag.originalPath
       cleanup(false)
       if (!target?.valid) { useMainStore.getState().setActivePath(drag.originalPath); return }
       moving.current = true
@@ -179,32 +193,44 @@ export function useTaskDragDrop(screenRef: RefObject<HTMLDivElement | null>) {
       setIsMoving(true)
       const navigation = beginTaskNavigation()
       let committed = false
+      let position = target.slot
       try {
         const slot = target.intoTaskId === undefined ? target.slot
           : (await invoke<Task[]>("get_tasks_by_parent_id", { parentId: target.parentId })).length
-        const position = finalDropPosition(drag.task, target.parentId, slot)
-        if (target.parentId === drag.task.parentId && position === drag.task.position) {
+        position = drag.tasks.length > 1 ? finalGroupDropPosition(drag.tasks, target.parentId, slot)
+          : finalDropPosition(drag.task, target.parentId, slot)
+        if (target.parentId === drag.task.parentId && drag.tasks.every((task, index) => task.position === position + index)) {
           useMainStore.getState().setActivePath(drag.originalPath)
           return
         }
-        await invoke("move_task", {
+        if (drag.tasks.length > 1) await invoke("move_tasks", {
+          taskIds: drag.tasks.map(task => task.id), newParentId: target.parentId, newPosition: position
+        })
+        else await invoke("move_task", {
           taskId: drag.task.id, oldParentId: drag.task.parentId, oldPosition: drag.task.position,
           newParentId: target.parentId, newPosition: position
         })
         committed = true
+        // A newer sidebar navigation may win while saving, but columns still need fresh data.
+        useMainStore.getState().setTasksChangeBeenHandled(false)
         const [path, task, savedPaths] = await Promise.all([
           invoke<number[]>("get_task_path", { taskId: drag.task.id }),
           invoke<Task>("get_task", { id: drag.task.id }),
           invoke<DbPath[]>("get_paths")
         ])
+        if (mounted.current) useMainStore.getState().setSavedPaths(savedPaths)
         if (!mounted.current || !isCurrentTaskNavigation(navigation)) return
         useMainStore.setState({ activePath: [null, ...path], activeTask: task, savedPaths,
           sidebarTabState: "active_task", isAdding: false, tasksChangeBeenHandled: false })
+        optionsRef.current.onMoved(drag.tasks, target.parentId)
       } catch (error) {
         if (!mounted.current || !isCurrentTaskNavigation(navigation)) return
-        useMainStore.setState({ activePath: drag.originalPath,
-          activeTask: committed ? null : drag.originalTask, tasksChangeBeenHandled: false })
-        setDragError(committed ? `Task moved, but its view could not refresh: ${String(error)}` : String(error))
+        useMainStore.setState({ activePath: committed ? destinationPath : drag.originalPath,
+          activeTask: committed ? { ...drag.task, parentId: target.parentId,
+            position: position + drag.tasks.findIndex(task => task.id === drag.task.id) } : drag.originalTask,
+          tasksChangeBeenHandled: false })
+        if (committed) optionsRef.current.onMoved(drag.tasks, target.parentId)
+        setDragError(committed ? `Tasks moved, but the view could not refresh: ${String(error)}` : String(error))
       } finally {
         moving.current = false
         document.body.classList.remove("isMovingTask")
@@ -236,9 +262,11 @@ export function useTaskDragDrop(screenRef: RefObject<HTMLDivElement | null>) {
   }, [screenRef])
 
   const startDrag = (event: ReactPointerEvent<HTMLButtonElement>, task: Task) => {
-    if (event.button !== 0 || event.pointerType === "touch" || moving.current || session.current) return
+    if (event.button !== 0 || event.pointerType === "touch" || event.ctrlKey || event.metaKey || event.shiftKey
+      || moving.current || session.current || optionsRef.current.blocked) return
     const { activePath, activeTask } = useMainStore.getState()
-    session.current = { task: { ...task }, pointerId: event.pointerId,
+    const selected = optionsRef.current.getDragTasks(task).map(value => ({ ...value }))
+    session.current = { task: { ...task }, tasks: selected, pointerId: event.pointerId,
       startX: event.clientX, startY: event.clientY, x: event.clientX, y: event.clientY,
       originalPath: [...activePath], originalTask: activeTask, dragging: false,
       target: null, hoverId: null, hoverTimer: null, frame: 0 }

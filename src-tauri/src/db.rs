@@ -199,6 +199,145 @@ fn move_task_in_connection(
 
 
 #[tauri::command]
+pub fn move_tasks(
+    db: tauri::State<DbConnection>,
+    task_ids: Vec<i64>,
+    new_parent_id: Option<i64>,
+    new_position: i64,
+) -> Result<(), String> {
+    let mut connection = db.0.lock().map_err(|e| e.to_string())?;
+    move_tasks_in_connection(&mut connection, &task_ids, new_parent_id, new_position)
+}
+
+
+fn sibling_task_ids(
+    connection: &rusqlite::Connection,
+    parent_id: Option<i64>,
+) -> Result<Vec<i64>, String> {
+    let mut statement = connection.prepare(
+        "select id from tasks where parent_id is ?1 order by position, id"
+    ).map_err(|e| e.to_string())?;
+    let task_ids = statement.query_map([parent_id], |row| row.get(0))
+        .map_err(|e| e.to_string())?
+        .collect::<rusqlite::Result<Vec<i64>>>()
+        .map_err(|e| e.to_string())?;
+    Ok(task_ids)
+}
+
+
+fn selected_sibling_tasks(
+    connection: &rusqlite::Connection,
+    task_ids: &[i64],
+) -> Result<(Option<i64>, Vec<i64>), String> {
+    let first_id = task_ids.first().ok_or_else(|| "Select at least one task".to_string())?;
+    let selected: std::collections::HashSet<_> = task_ids.iter().copied().collect();
+    if selected.len() != task_ids.len() {
+        return Err("Selected task IDs must be unique".to_string());
+    }
+    let parent_id: Option<i64> = connection.query_row(
+        "select parent_id from tasks where id = ?1", [first_id], |row| row.get(0)
+    ).map_err(|e| e.to_string())?;
+    for task_id in task_ids.iter().skip(1) {
+        let current_parent_id: Option<i64> = connection.query_row(
+            "select parent_id from tasks where id = ?1", [task_id], |row| row.get(0)
+        ).map_err(|e| e.to_string())?;
+        if current_parent_id != parent_id {
+            return Err("Selected tasks must belong to the same column".to_string());
+        }
+    }
+    // The database's current sibling order wins over the order of IDs sent by the client.
+    let ordered_ids = sibling_task_ids(connection, parent_id)?.into_iter()
+        .filter(|task_id| selected.contains(task_id))
+        .collect();
+    Ok((parent_id, ordered_ids))
+}
+
+
+fn write_sibling_order(
+    connection: &rusqlite::Connection,
+    parent_id: Option<i64>,
+    task_ids: &[i64],
+) -> Result<(), String> {
+    for (position, task_id) in task_ids.iter().enumerate() {
+        connection.execute(
+            "update tasks set parent_id = ?1, position = ?2 where id = ?3",
+            rusqlite::params![parent_id, position as i64, task_id],
+        ).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+
+fn move_tasks_in_connection(
+    connection: &mut rusqlite::Connection,
+    task_ids: &[i64],
+    new_parent_id: Option<i64>,
+    new_position: i64,
+) -> Result<(), String> {
+    let tx = connection.transaction().map_err(|e| e.to_string())?;
+    let (old_parent_id, ordered_ids) = selected_sibling_tasks(&tx, task_ids)?;
+    let selected: std::collections::HashSet<_> = ordered_ids.iter().copied().collect();
+    if let Some(parent_id) = new_parent_id {
+        let parent_path = crate::task_details::task_path(&tx, parent_id)?;
+        if parent_path.iter().any(|task_id| selected.contains(task_id)) {
+            return Err("Tasks cannot be moved into themselves or their descendants".to_string());
+        }
+    }
+    let remaining_source: Vec<_> = sibling_task_ids(&tx, old_parent_id)?.into_iter()
+        .filter(|task_id| !selected.contains(task_id))
+        .collect();
+    let mut destination = if old_parent_id == new_parent_id {
+        remaining_source.clone()
+    } else {
+        sibling_task_ids(&tx, new_parent_id)?
+    };
+    // Same-column insertion indices refer to the column after removing the selection.
+    let insertion_index = usize::try_from(new_position)
+        .map_err(|_| "The destination position is outside the column".to_string())?;
+    if insertion_index > destination.len() {
+        return Err("The destination position is outside the column".to_string());
+    }
+    destination.splice(insertion_index..insertion_index, ordered_ids);
+    if old_parent_id != new_parent_id {
+        write_sibling_order(&tx, old_parent_id, &remaining_source)?;
+    }
+    write_sibling_order(&tx, new_parent_id, &destination)?;
+    refresh_paths(&tx)?;
+    tx.commit().map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+
+#[tauri::command]
+pub fn delete_tasks(
+    db: tauri::State<DbConnection>,
+    task_ids: Vec<i64>,
+) -> Result<(), String> {
+    let mut connection = db.0.lock().map_err(|e| e.to_string())?;
+    delete_tasks_in_connection(&mut connection, &task_ids)
+}
+
+
+fn delete_tasks_in_connection(
+    connection: &mut rusqlite::Connection,
+    task_ids: &[i64],
+) -> Result<(), String> {
+    let tx = connection.transaction().map_err(|e| e.to_string())?;
+    let (parent_id, ordered_ids) = selected_sibling_tasks(&tx, task_ids)?;
+    for task_id in ordered_ids {
+        // Foreign keys cascade to descendants, books, and repeating task records.
+        tx.execute("delete from tasks where id = ?1", [task_id])
+            .map_err(|e| e.to_string())?;
+    }
+    let remaining_ids = sibling_task_ids(&tx, parent_id)?;
+    write_sibling_order(&tx, parent_id, &remaining_ids)?;
+    refresh_paths(&tx)?;
+    tx.commit().map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+
+#[tauri::command]
 pub fn delete_task(
     db: tauri::State<DbConnection>, 
     task_id: i64,

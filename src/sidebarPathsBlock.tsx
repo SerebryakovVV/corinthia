@@ -5,7 +5,8 @@ import { isCurrentSavedPath, MAX_SAVED_PATHS, savedPathColors, savedPathEndpoint
 import { beginTaskNavigation, isCurrentTaskNavigation } from "./taskNavigation"
 
 function taskIsBeingMoved() {
-  return document.body.classList.contains("isDraggingTask") || document.body.classList.contains("isMovingTask")
+  return ["isDraggingTask", "isMovingTask", "isSelectingTasks", "isDeletingTasks"]
+    .some(name => document.body.classList.contains(name))
 }
 
 function editableTarget(target: EventTarget | null) {

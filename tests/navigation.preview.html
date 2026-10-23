@@ -24,12 +24,29 @@
       <button type="button" data-gesture="parent">Test new parent</button>
       <button type="button" data-gesture="nested">Test nested hover</button>
       <button type="button" data-gesture="cancel">Test drag cancellation</button>
+      <button type="button" data-gesture="plain-click">Test navigation click</button>
+      <button type="button" data-gesture="plain-pointerdown">Test navigation pointerdown</button>
+      <button type="button" data-gesture="navigation-range">Test navigation range anchor</button>
+      <button type="button" data-gesture="single-delete">Test single context delete</button>
+      <button type="button" data-gesture="multi-toggle">Test Ctrl selection</button>
+      <button type="button" data-gesture="multi-range">Test Shift selection</button>
+      <button type="button" data-gesture="marquee">Test mouse rectangle</button>
+      <button type="button" data-gesture="multi-parent">Test group new parent</button>
+      <button type="button" data-gesture="multi-reorder">Test group reorder</button>
+      <button type="button" data-gesture="multi-invalid">Test invalid group drops</button>
+      <button type="button" data-gesture="multi-delete">Test group delete</button>
+      <button type="button" data-gesture="move-retry">Test move failure retry</button>
+      <button type="button" data-gesture="delete-retry">Test delete failure retry</button>
+      <button type="button" data-gesture="refresh-retry">Test moved view retry</button>
     </div>
     <script type="module">
       // Isolated UI fixture: changes stay in memory, never in the user's SQLite database.
       import { useMainStore } from "../src/store.ts";
       const params = new URLSearchParams(location.search);
       let failMove = params.has("failMove");
+      let failDelete = params.has("failDelete");
+      let failRefreshAfterMove = false;
+      let failNextPaths = false;
       const tasks = [
         { id: 1, name: "Learning", parentId: null, position: 0 },
         { id: 2, name: "Projects", parentId: null, position: 1 },
@@ -81,6 +98,48 @@
           return true;
         });
       };
+      const selectedTasks = taskIds => {
+        if (!Array.isArray(taskIds) || !taskIds.length) throw new Error("Select at least one task.");
+        const uniqueIds = new Set(taskIds);
+        if (uniqueIds.size !== taskIds.length) throw new Error("Task selection contains duplicates.");
+        const selected = taskIds.map(findTask);
+        if (selected.some(task => task.parentId !== selected[0].parentId)) {
+          throw new Error("Select tasks from the same column.");
+        }
+        return selected.sort((a, b) => a.position - b.position || a.id - b.id);
+      };
+      const rejectMoveOnce = args => {
+        if (!failMove) return;
+        failMove = false;
+        log("move_tasks rejected", args);
+        throw new Error("Test move could not be saved.");
+      };
+      const moveSelectedTasks = args => {
+        // Validate the complete operation before modifying the in-memory tree.
+        const selected = selectedTasks(args.taskIds);
+        const selectedIds = new Set(selected.map(task => task.id));
+        if (args.newParentId !== null && taskPath(args.newParentId).some(id => selectedIds.has(id))) {
+          throw new Error("A task cannot be moved into itself or its descendants.");
+        }
+        const oldParentId = selected[0].parentId;
+        const oldSiblings = siblings(oldParentId).filter(task => !selectedIds.has(task.id));
+        const newSiblings = oldParentId === args.newParentId ? oldSiblings : siblings(args.newParentId);
+        if (!Number.isInteger(args.newPosition) || args.newPosition < 0 || args.newPosition > newSiblings.length) {
+          throw new Error("Invalid destination position.");
+        }
+        oldSiblings.forEach((task, index) => { task.position = index; });
+        newSiblings.splice(args.newPosition, 0, ...selected);
+        newSiblings.forEach((task, index) => { task.position = index; task.parentId = args.newParentId; });
+        refreshPaths();
+      };
+      const deleteSelectedTasks = args => {
+        const selected = selectedTasks(args.taskIds);
+        const selectedIds = new Set(selected.map(task => task.id));
+        const removed = tasks.filter(task => taskPath(task.id).some(id => selectedIds.has(id)));
+        removed.forEach(task => tasks.splice(tasks.indexOf(task), 1));
+        siblings(selected[0].parentId).forEach((task, index) => { task.position = index; });
+        refreshPaths();
+      };
       window.__TAURI_INTERNALS__ = {
         async invoke(command, args = {}) {
           if (command === "get_tasks_by_parent_id") {
@@ -90,7 +149,15 @@
           }
           if (command === "get_task") return taskResult(findTask(args.id));
           if (command === "get_task_path") return taskPath(args.taskId);
-          if (command === "get_paths") { refreshPaths(); return clone(paths); }
+          if (command === "get_paths") {
+            if (failNextPaths) {
+              failNextPaths = false;
+              log("get_paths rejected", args);
+              throw new Error("Test moved tasks could not refresh their saved paths.");
+            }
+            refreshPaths();
+            return clone(paths);
+          }
           if (command === "get_books" || command === "get_books_by_task_id" ||
               command === "get_repeating_tasks" || command === "get_tasks_with_deadlines") return [];
           if (command === "search_tasks") return tasks.filter(task => args.query.trim() &&
@@ -112,6 +179,28 @@
             paths.splice(index, 1);
             log(command, args);
             return 1;
+          }
+          if (command === "move_tasks") {
+            if (params.has("slow")) await wait(220);
+            rejectMoveOnce(args);
+            moveSelectedTasks(args);
+            if (failRefreshAfterMove) {
+              failRefreshAfterMove = false;
+              failNextPaths = true;
+            }
+            log(command, args);
+            return;
+          }
+          if (command === "delete_tasks") {
+            if (params.has("slow")) await wait(220);
+            if (failDelete) {
+              failDelete = false;
+              log("delete_tasks rejected", args);
+              throw new Error("Test deletion could not be saved.");
+            }
+            deleteSelectedTasks(args);
+            log(command, args);
+            return;
           }
           if (command === "move_task") {
             if (params.has("slow")) await wait(220);
@@ -178,10 +267,10 @@
         const bounds = element.getBoundingClientRect();
         return { x: bounds.left + bounds.width / 2, y: bounds.top + bounds.height / 2 };
       };
-      const pointer = (type, point, element = window) => element.dispatchEvent(new PointerEvent(type, {
+      const pointer = (type, point, element = window, modifiers = {}) => element.dispatchEvent(new PointerEvent(type, {
         bubbles: true, cancelable: true, composed: true, pointerId: 7654, pointerType: "mouse",
         isPrimary: true, button: 0, buttons: type === "pointerup" || type === "pointercancel" ? 0 : 1,
-        clientX: point.x, clientY: point.y
+        clientX: point.x, clientY: point.y, ...modifiers
       }));
       const begin = element => {
         const point = center(element);
@@ -196,7 +285,259 @@
       };
       const openLearning = async () => {
         useMainStore.setState({ activePath: [null, 1], activeTask: taskResult(findTask(1)), isAdding: false });
+        await wait(30); // Allow React to discard rows from the previous fixture state.
+        await until(() => useMainStore.getState().tasks[1]?.map(task => task.id).join(" ") ===
+          siblings(1).map(task => task.id).join(" "));
         await readyRow(10);
+      };
+      const pressEscape = () => window.dispatchEvent(new KeyboardEvent("keydown", {
+        bubbles: true, cancelable: true, key: "Escape", code: "Escape"
+      }));
+      const clickRow = async (id, modifiers = {}) => {
+        const element = await readyRow(id);
+        const point = center(element);
+        pointer("pointerdown", point, element, modifiers);
+        pointer("pointerup", point, window, modifiers);
+        element.dispatchEvent(new MouseEvent("click", {
+          bubbles: true, cancelable: true, button: 0, detail: 1,
+          clientX: point.x, clientY: point.y, ...modifiers
+        }));
+        await wait(30);
+      };
+      const selection = () => [...document.querySelectorAll('.columnTask[aria-pressed="true"]')]
+        .map(element => Number(element.dataset.taskId));
+      const expectSelection = async ids => {
+        await until(() => selection().join(" ") === ids.join(" "));
+      };
+      const selectIds = async ids => {
+        pressEscape();
+        await wait(30);
+        for (const id of ids) await clickRow(id, { ctrlKey: true });
+        await expectSelection(siblings(findTask(ids[0]).parentId).filter(task => ids.includes(task.id)).map(task => task.id));
+      };
+      const expectOrder = (parentId, ids) => {
+        if (siblings(parentId).map(task => task.id).join(" ") !== ids.join(" ")) {
+          throw new Error(`Unexpected task order under ${parentId}: ${siblings(parentId).map(task => task.id).join(" ")}`);
+        }
+        if (siblings(parentId).some((task, index) => task.position !== index)) {
+          throw new Error(`Sibling positions under ${parentId} were not compacted.`);
+        }
+      };
+      const hasMutation = (after, command) => mutations.slice(after).some(value => value.startsWith(command + " {"));
+      const waitForMove = async after => {
+        await until(() => hasMutation(after, "move_tasks") || hasMutation(after, "move_task"));
+        await until(() => !document.body.classList.contains("isMovingTask"));
+        await wait(300); // Let the drag's click suppression window expire before the next gesture.
+      };
+      const dropInto = async (sourceId, parentId) => {
+        begin(await readyRow(sourceId));
+        const destination = pointAt(await readyRow(parentId));
+        pointer("pointerup", destination);
+      };
+      const dropBeside = async (sourceId, siblingId, after) => {
+        begin(await readyRow(sourceId));
+        const bounds = (await readyRow(siblingId)).getBoundingClientRect();
+        const destination = { x: bounds.left + bounds.width / 2, y: after ? bounds.bottom - 2 : bounds.top + 2 };
+        pointer("pointermove", destination);
+        pointer("pointerup", destination);
+      };
+      const deleteFromMenu = async (id, count = 2) => {
+        const element = await readyRow(id);
+        const point = center(element);
+        element.dispatchEvent(new MouseEvent("contextmenu", {
+          bubbles: true, cancelable: true, button: 2, buttons: 2,
+          clientX: point.x, clientY: point.y
+        }));
+        const button = await until(() => [...document.querySelectorAll('[role="menu"] [role="menuitem"]')]
+          .find(element => /delete/i.test(element.textContent)));
+        if (!button.closest('[role="menu"]').textContent.includes(`${count} ${count === 1 ? "task" : "tasks"} selected`)) {
+          throw new Error("Delete menu did not show the selected task count.");
+        }
+        button.click();
+      };
+      const runMultiGesture = async gesture => {
+        if (gesture === "plain-click") {
+          await clickRow(10);
+          await expectSelection([]);
+          if (row(10).getAttribute("aria-current") !== "true" || row(10).classList.contains("isMultiSelected")) {
+            throw new Error("A navigation click did not keep path highlighting separate from bulk selection.");
+          }
+          await selectIds([10, 12]);
+          await clickRow(10);
+          await expectSelection([]);
+          await selectIds([10, 12]);
+          await clickRow(11);
+          await expectSelection([]);
+          if (row(11).getAttribute("aria-current") !== "true" || row(11).getAttribute("aria-pressed") !== "false") {
+            throw new Error("An ordinary navigation click did not clear the previous bulk selection.");
+          }
+        } else if (gesture === "plain-pointerdown") {
+          const element = await readyRow(10);
+          const point = center(element);
+          pointer("pointerdown", point, element);
+          await wait(30);
+          await expectSelection([]);
+          if (element.classList.contains("isMultiSelected")) throw new Error("Pointerdown added a bulk highlight.");
+          pointer("pointerup", point);
+          await selectIds([10, 12]);
+          const other = await readyRow(11);
+          const otherPoint = center(other);
+          pointer("pointerdown", otherPoint, other);
+          await wait(30);
+          await expectSelection([10, 12]);
+          pointer("pointerup", otherPoint);
+          if (other.getAttribute("aria-pressed") !== "false") throw new Error("Pointerdown bulk-selected an unselected row.");
+        } else if (gesture === "navigation-range") {
+          await clickRow(10);
+          await expectSelection([]);
+          await readyRow(20); // The range anchor survives the navigation's column refresh.
+          await clickRow(12, { shiftKey: true });
+          await expectSelection([10, 11, 12]);
+          if (!useMainStore.getState().activePath.includes(10)) {
+            throw new Error("Shift range selection unexpectedly changed navigation.");
+          }
+        } else if (gesture === "single-delete") {
+          await clickRow(10);
+          await expectSelection([]);
+          const before = mutations.length;
+          await deleteFromMenu(10, 1);
+          await until(() => hasMutation(before, "delete_tasks"));
+          await until(() => !row(10));
+          if ([10, 20, 21].some(id => tasks.some(task => task.id === id))) {
+            throw new Error("Single context delete left the task or its descendants behind.");
+          }
+          expectOrder(1, [11, 12]);
+          await expectSelection([]);
+        } else if (gesture === "multi-toggle") {
+          await clickRow(10, { ctrlKey: true });
+          await clickRow(12, { ctrlKey: true });
+          await expectSelection([10, 12]);
+          await clickRow(10, { ctrlKey: true });
+          await expectSelection([12]);
+          pressEscape();
+          await expectSelection([]);
+        } else if (gesture === "multi-range") {
+          await clickRow(10, { ctrlKey: true });
+          await clickRow(12, { shiftKey: true });
+          await expectSelection([10, 11, 12]);
+          await clickRow(2, { ctrlKey: true });
+          await expectSelection([2]);
+        } else if (gesture === "marquee") {
+          const first = (await readyRow(10)).getBoundingClientRect();
+          const last = (await readyRow(12)).getBoundingClientRect();
+          const start = { x: last.right - 3, y: last.bottom + 14 };
+          const finish = { x: first.left + 3, y: first.top + 1 };
+          const blank = document.elementFromPoint(start.x, start.y);
+          if (!blank?.closest(".columnTasks") || blank.closest(".columnTask")) {
+            throw new Error("Marquee starting point is not blank column space.");
+          }
+          pointer("pointerdown", start, blank);
+          pointer("pointermove", finish);
+          await until(() => document.querySelector(".taskSelectionMarquee"));
+          pointer("pointerup", finish);
+          await expectSelection([10, 11, 12]);
+        } else if (gesture === "multi-parent") {
+          await selectIds([12, 10]);
+          const before = mutations.length;
+          await dropInto(12, 2);
+          await waitForMove(before);
+          expectOrder(1, [11]);
+          expectOrder(2, [30, 10, 12]);
+          if (findTask(20).parentId !== 10 || taskPath(21).join(" ") !== "2 10 20 21") {
+            throw new Error("Moving the selection did not preserve its descendants.");
+          }
+          if (paths.find(path => path.id === 1)?.value.join(" ") !== "2 10") {
+            throw new Error("Moving the selection did not refresh its saved path.");
+          }
+        } else if (gesture === "multi-reorder") {
+          await selectIds([11, 10]);
+          let before = mutations.length;
+          await dropBeside(11, 12, true);
+          await waitForMove(before);
+          expectOrder(1, [12, 10, 11]);
+          pressEscape();
+          await openLearning();
+          await selectIds([11, 10]);
+          before = mutations.length;
+          await dropBeside(10, 12, false);
+          await waitForMove(before);
+          expectOrder(1, [10, 11, 12]);
+        } else if (gesture === "multi-invalid") {
+          // Keep the descendant column visible before selecting its ancestor.
+          useMainStore.setState({ activePath: [null, 1, 10], activeTask: taskResult(findTask(10)) });
+          await readyRow(20);
+          await selectIds([10, 11]);
+          const before = mutations.length;
+          await dropInto(11, 10);
+          await wait(350);
+          await dropInto(11, 20);
+          await wait(350);
+          if (hasMutation(before, "move_tasks") || hasMutation(before, "move_task")) {
+            throw new Error("An invalid self/descendant group drop reached the database.");
+          }
+          expectOrder(1, [10, 11, 12]);
+        } else if (gesture === "multi-delete" || gesture === "delete-retry") {
+          await selectIds([12, 10]);
+          const before = mutations.length;
+          if (gesture === "delete-retry") failDelete = true;
+          await deleteFromMenu(10);
+          if (gesture === "delete-retry") {
+            await until(() => hasMutation(before, "delete_tasks rejected"));
+            await until(() => document.querySelector('[role="alert"]'));
+            expectOrder(1, [10, 11, 12]);
+            await expectSelection([10, 12]);
+            await deleteFromMenu(12);
+          }
+          await until(() => hasMutation(before, "delete_tasks"));
+          await until(() => !row(10) && !row(12));
+          if ([10, 12, 20, 21].some(id => tasks.some(task => task.id === id))) {
+            throw new Error("Deleting the selection left selected tasks or descendants behind.");
+          }
+          expectOrder(1, [11]);
+          if (paths.some(path => path.id === 1)) throw new Error("Deleting the selection left its saved path behind.");
+        } else if (gesture === "refresh-retry") {
+          await selectIds([10, 12]);
+          const before = mutations.length;
+          failRefreshAfterMove = true;
+          await dropInto(10, 2);
+          await waitForMove(before);
+          await until(() => hasMutation(before, "get_paths rejected"));
+          await until(() => document.querySelector('.columnError[role="alert"]'));
+          expectOrder(1, [11]);
+          expectOrder(2, [30, 10, 12]);
+          if (JSON.stringify(useMainStore.getState().activePath) !== JSON.stringify([null, 2, 10])) {
+            throw new Error("Committed move refresh failure restored an obsolete source path.");
+          }
+          await expectSelection([10, 12]);
+          const retry = document.querySelector(".columnError button");
+          if (!retry || !/retry/i.test(retry.textContent)) throw new Error("Move refresh failure has no Retry button.");
+          retry.click();
+          await until(() => !document.querySelector('.columnError[role="alert"]'));
+          await until(() => useMainStore.getState().savedPaths.find(path => path.id === 1)?.value.join(" ") === "2 10");
+          await expectSelection([10, 12]);
+          if (mutations.slice(before).filter(value => value.startsWith("move_tasks {")).length !== 1) {
+            throw new Error("Refreshing the committed move sent another database move.");
+          }
+        } else if (gesture === "move-retry") {
+          await selectIds([10, 12]);
+          const before = mutations.length;
+          failMove = true;
+          await dropInto(10, 2);
+          await until(() => hasMutation(before, "move_tasks rejected"));
+          await until(() => !document.body.classList.contains("isMovingTask"));
+          await until(() => document.querySelector('[role="alert"]'));
+          expectOrder(1, [10, 11, 12]);
+          expectOrder(2, [30]);
+          await expectSelection([10, 12]);
+          await wait(300);
+          await dropInto(12, 2);
+          await waitForMove(before);
+          expectOrder(1, [11]);
+          expectOrder(2, [30, 10, 12]);
+        } else {
+          return false;
+        }
+        return true;
       };
       const runGesture = async gesture => {
         const controls = [...document.querySelectorAll("#fixtureControls button")];
@@ -204,12 +545,19 @@
         log("test started", { gesture });
         try {
           // Each gesture has the same starting tree, even after a previous test moved its source.
+          pressEscape();
+          await wait(300);
           tasks.splice(0, tasks.length, ...clone(baselineTasks));
+          paths = [{ id: 1, value: [1, 10] }];
+          nextPathId = 2;
           refreshPaths();
           useMainStore.setState({ tasks: [[]], savedPaths: clone(paths) });
           await openLearning();
           const previousMutations = mutations.length;
-          if (gesture === "reorder") {
+          if (await runMultiGesture(gesture)) {
+            log("test passed", { gesture });
+            return;
+          } else if (gesture === "reorder") {
             begin(await readyRow(12));
             const bounds = (await readyRow(10)).getBoundingClientRect();
             const destination = { x: bounds.left + bounds.width / 2, y: bounds.top + 2 };
@@ -248,6 +596,7 @@
             if (gesture === "reorder" && siblings(1)[0]?.id !== 12) throw new Error("History did not become the first task.");
             if (gesture === "parent" && findTask(11).parentId !== 2) throw new Error("Spanish did not move to Projects.");
             if (gesture === "nested" && findTask(11).parentId !== 21) throw new Error("Spanish did not move into the nested task.");
+            await expectSelection([]);
             log("test passed", { gesture });
           }
         } catch (error) {

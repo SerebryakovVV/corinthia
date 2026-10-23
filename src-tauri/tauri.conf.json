@@ -12,7 +12,7 @@
   "app": {
     "windows": [
       {
-        "title": "corinthia",
+        "title": "Corinthia",
         "width": 800,
         "height": 600,
         "additionalBrowserArgs": "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,HideCursorWhileTyping --autoplay-policy=no-user-gesture-required"
@@ -26,11 +26,11 @@
     "active": true,
     "targets": "all",
     "icon": [
-      "icons/32x32.png",
-      "icons/128x128.png",
-      "icons/128x128@2x.png",
-      "icons/icon.icns",
-      "icons/icon.ico"
+      "icons/corinthia/32x32.png",
+      "icons/corinthia/128x128.png",
+      "icons/corinthia/128x128@2x.png",
+      "icons/corinthia/icon.icns",
+      "icons/corinthia/icon.ico"
     ]
   }
 }

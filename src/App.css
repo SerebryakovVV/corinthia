@@ -27,6 +27,9 @@
   --accent: #3d6593;
   --selection: #eaf1fb;
   --focus: #96b5dc;
+  --description-surface: #edf1f6;
+  --field-focus-border: #bccadb;
+  --field-focus-shadow: 0 0 0 1px rgb(112 139 173 / 8%);
 }
 
 html, body {
@@ -382,8 +385,8 @@ button, input, textarea, select {
 }
 
 .searchField:focus-within {
-  border-color: var(--focus);
-  box-shadow: 0 0 0 2px rgb(150 181 220 / 14%);
+  border-color: var(--field-focus-border);
+  box-shadow: var(--field-focus-shadow);
 }
 
 .searchField svg {
@@ -561,7 +564,7 @@ button, input, textarea, select {
 
 .bookPagesInput {
   outline: none;
-  border-color: var(--focus);
+  border-color: var(--border);
   background: var(--surface);
 }
 
@@ -922,10 +925,13 @@ button, input, textarea, select {
   margin: 0;
   padding: 5px 6px;
   font: inherit;
-  border-color: var(--focus);
+  border-color: var(--border);
   outline: none;
-  box-shadow: 0 0 0 2px rgb(150 181 220 / 14%);
 }
+.taskFields > textarea,
+.editableTaskText.isDescription .taskTextButton,
+.taskFields .isDescription .taskInlineInput { background: var(--description-surface); }
+.editableTaskText.isDescription .taskTextButton:hover { background: #e7edf4; }
 .taskFields textarea.taskInlineInput { resize: vertical; min-height: 54px; }
 .taskEditHint { position: absolute; left: 6px; bottom: -17px; color: #738196; font-size: 11px; font-weight: 400; }
 
@@ -1014,8 +1020,7 @@ button, input, textarea, select {
 .repeatingDayCircle:focus-visible,
 .repeatingWeekNavigation:focus-visible,
 .repeatingWeekdayPicker button:focus-visible,
-.taskFields input:focus-visible,
-.taskFields textarea:focus-visible,
+.taskFields input[type="checkbox"]:focus-visible,
 .taskButton:focus-visible,
 .taskTextButton:focus-visible,
 .taskAttachmentLink:focus-visible,
@@ -1025,6 +1030,15 @@ button, input, textarea, select {
 .repeatingTaskName button:focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
+}
+
+.taskFields input:not([type="checkbox"]):focus,
+.taskFields textarea:focus,
+.editableTaskText .taskTextButton:focus-visible,
+.bookPagesInput:focus {
+  border-color: var(--field-focus-border);
+  outline: none;
+  box-shadow: var(--field-focus-shadow);
 }
 
 @media (prefers-reduced-motion: reduce) {

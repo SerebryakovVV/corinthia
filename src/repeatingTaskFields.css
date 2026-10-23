@@ -34,8 +34,12 @@
 .repeatingFields .repeatingWeekdayPicker button:hover:enabled { background: var(--selection); color: var(--accent); }
 .repeatingFields:disabled .repeatingMonthPicker button,
 .repeatingFields:disabled select { opacity: 0.65; cursor: default; }
-.repeatingFields select:focus-visible,
 .repeatingMonthPicker button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.repeatingFields select:focus {
+  border-color: var(--field-focus-border);
+  outline: none;
+  box-shadow: var(--field-focus-shadow);
+}
 .repeatingEditNote { margin: 9px 0 0; color: #738196; font-size: 12px; line-height: 1.45; }
 .attachmentHistoryButton { margin-top: 7px; }
 .attachmentDaysButton .attachmentScheduleEdit { flex: 0 0 auto; color: var(--accent); }

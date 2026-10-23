@@ -213,3 +213,156 @@ fn refresh_paths_removes_deleted_endpoints_and_duplicate_legacy_paths() {
     assert_eq!(paths[0].value, vec![1, 4, 6]);
     assert!(paths[1].value.is_empty());
 }
+
+fn task_snapshot(connection: &rusqlite::Connection) -> Vec<(i64, Option<i64>, i64)> {
+    let mut statement = connection.prepare(
+        "select id, parent_id, position from tasks order by id"
+    ).unwrap();
+    statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
+        .unwrap().collect::<rusqlite::Result<_>>().unwrap()
+}
+
+#[test]
+fn batch_moves_nonadjacent_siblings_as_one_ordered_block_in_both_directions() {
+    let mut connection = database();
+    connection.execute_batch(
+        "insert into tasks(id, name, parent_id, position) values
+             (8, 'Fourth root', null, 3), (9, 'Fifth root', null, 4),
+             (10, 'Sixth root', null, 5);"
+    ).unwrap();
+    move_tasks_in_connection(&mut connection, &[9, 2], None, 4).unwrap();
+    assert_eq!(column(&connection, None), vec![(1, 0), (3, 1), (8, 2), (10, 3), (2, 4), (9, 5)]);
+    move_tasks_in_connection(&mut connection, &[9, 2], None, 0).unwrap();
+    assert_eq!(column(&connection, None), vec![(2, 0), (9, 1), (1, 2), (3, 3), (8, 4), (10, 5)]);
+    move_tasks_in_connection(&mut connection, &[10, 8, 3, 1, 9, 2], None, 0).unwrap();
+    assert_eq!(column(&connection, None), vec![(2, 0), (9, 1), (1, 2), (3, 3), (8, 4), (10, 5)]);
+    assert_eq!(column(&connection, Some(1)), vec![(4, 0), (5, 1)]);
+}
+
+#[test]
+fn batch_reparenting_preserves_subtrees_and_refreshes_all_saved_paths() {
+    let mut connection = database();
+    for path in ["1 4 6", "1 5", "2 7", "1"] {
+        add_path_in_connection(&mut connection, path).unwrap();
+    }
+    let path_ids: Vec<_> = refresh_paths(&connection).unwrap().iter().map(|path| path.id).collect();
+    move_tasks_in_connection(&mut connection, &[5, 4], Some(2), 0).unwrap();
+    assert!(column(&connection, Some(1)).is_empty());
+    assert_eq!(column(&connection, Some(2)), vec![(4, 0), (5, 1), (7, 2)]);
+    assert_eq!(column(&connection, Some(4)), vec![(6, 0)]);
+    let paths = refresh_paths(&connection).unwrap();
+    assert_eq!(paths.iter().map(|path| path.id).collect::<Vec<_>>(), path_ids);
+    assert_eq!(paths.iter().map(|path| path.value.clone()).collect::<Vec<_>>(),
+        vec![vec![2, 4, 6], vec![2, 5], vec![2, 7], vec![1]]);
+
+    move_tasks_in_connection(&mut connection, &[5, 4], None, 1).unwrap();
+    assert_eq!(column(&connection, None), vec![(1, 0), (4, 1), (5, 2), (2, 3), (3, 4)]);
+    assert_eq!(column(&connection, Some(2)), vec![(7, 0)]);
+    assert_eq!(refresh_paths(&connection).unwrap()[0].value, vec![4, 6]);
+}
+
+#[test]
+fn batch_moves_read_current_positions_and_compact_existing_gaps() {
+    let mut connection = database();
+    connection.execute_batch(
+        "update tasks set position = 30 where id = 4;
+         update tasks set position = 10 where id = 5;
+         update tasks set position = 12 where id = 7;"
+    ).unwrap();
+    move_tasks_in_connection(&mut connection, &[4, 5], Some(2), 1).unwrap();
+    assert!(column(&connection, Some(1)).is_empty());
+    assert_eq!(column(&connection, Some(2)), vec![(7, 0), (5, 1), (4, 2)]);
+}
+
+#[test]
+fn batch_operations_reject_invalid_selections_and_destinations_without_writes() {
+    let mut connection = database();
+    let before = task_snapshot(&connection);
+    for ids in [vec![], vec![4, 4], vec![99], vec![4, 99], vec![4, 7], vec![1, 4]] {
+        assert!(move_tasks_in_connection(&mut connection, &ids, Some(3), 0).is_err());
+        assert_eq!(task_snapshot(&connection), before);
+        assert!(delete_tasks_in_connection(&mut connection, &ids).is_err());
+        assert_eq!(task_snapshot(&connection), before);
+    }
+    for (ids, parent_id, position) in [
+        (vec![1, 2], Some(1), 0),
+        (vec![1, 2], Some(6), 0),
+        (vec![4, 5], Some(5), 0),
+        (vec![4, 5], Some(6), 0),
+        (vec![4, 5], Some(99), 0),
+        (vec![4, 5], Some(2), -1),
+        (vec![4, 5], Some(2), 2),
+        (vec![1, 3], None, 2),
+    ] {
+        assert!(move_tasks_in_connection(&mut connection, &ids, parent_id, position).is_err());
+        assert_eq!(task_snapshot(&connection), before);
+    }
+}
+
+#[test]
+fn batch_deletion_cascades_all_selected_subtrees_and_removes_deleted_saved_paths() {
+    let mut connection = database();
+    connection.execute_batch(
+        "create table books (id integer primary key,
+             task_id integer not null references tasks(id) on delete cascade);
+         create table repeating_tasks (id integer primary key,
+             task_id integer not null references tasks(id) on delete cascade);
+         create table repeating_tasks_history (id integer primary key,
+             repeating_task_id integer not null references repeating_tasks(id) on delete cascade);
+         insert into books values (1, 6), (2, 3), (3, 7);
+         insert into repeating_tasks values (1, 5), (2, 7);
+         insert into repeating_tasks_history values (1, 1), (2, 2);"
+    ).unwrap();
+    for path in ["", "1", "1 4 6", "1 5", "3", "2 7"] {
+        add_path_in_connection(&mut connection, path).unwrap();
+    }
+    let surviving_path_id = refresh_paths(&connection).unwrap()[5].id;
+    delete_tasks_in_connection(&mut connection, &[3, 1]).unwrap();
+    assert_eq!(task_snapshot(&connection), vec![(2, None, 0), (7, Some(2), 0)]);
+    assert_eq!(connection.query_row("select task_id from books", [], |row| row.get::<_, i64>(0)).unwrap(), 7);
+    assert_eq!(connection.query_row("select task_id from repeating_tasks", [], |row| row.get::<_, i64>(0)).unwrap(), 7);
+    assert_eq!(connection.query_row("select repeating_task_id from repeating_tasks_history", [], |row| row.get::<_, i64>(0)).unwrap(), 2);
+    let paths = refresh_paths(&connection).unwrap();
+    assert_eq!(paths.len(), 2);
+    assert!(paths[0].value.is_empty());
+    assert_eq!(paths[1].id, surviving_path_id);
+    assert_eq!(paths[1].value, vec![2, 7]);
+
+    delete_tasks_in_connection(&mut connection, &[2]).unwrap();
+    assert!(task_snapshot(&connection).is_empty());
+    assert_eq!(refresh_paths(&connection).unwrap().len(), 1);
+}
+
+#[test]
+fn batch_database_failures_roll_back_every_move_and_delete() {
+    let mut connection = database();
+    add_path_in_connection(&mut connection, "1 4 6").unwrap();
+    let before = task_snapshot(&connection);
+    connection.execute_batch(
+        "create trigger reject_selected_move before update on tasks when old.id = 5
+             begin select raise(abort, 'Cannot move second selected task'); end;"
+    ).unwrap();
+    assert!(move_tasks_in_connection(&mut connection, &[4, 5], Some(2), 1).is_err());
+    assert_eq!(task_snapshot(&connection), before);
+    assert_eq!(refresh_paths(&connection).unwrap()[0].value, vec![1, 4, 6]);
+    connection.execute_batch(
+        "drop trigger reject_selected_move;
+         create trigger reject_selected_delete before delete on tasks when old.id = 5
+             begin select raise(abort, 'Cannot delete second selected task'); end;"
+    ).unwrap();
+    assert!(delete_tasks_in_connection(&mut connection, &[4, 5]).is_err());
+    assert_eq!(task_snapshot(&connection), before);
+    assert_eq!(refresh_paths(&connection).unwrap()[0].value, vec![1, 4, 6]);
+}
+
+#[test]
+fn failed_batch_path_refresh_rolls_back_moves_deletions_and_position_compaction() {
+    let mut connection = database();
+    connection.execute("insert into paths(value) values ('invalid')", []).unwrap();
+    let before = task_snapshot(&connection);
+    assert!(move_tasks_in_connection(&mut connection, &[4, 5], Some(2), 0).is_err());
+    assert_eq!(task_snapshot(&connection), before);
+    assert!(delete_tasks_in_connection(&mut connection, &[1, 3]).is_err());
+    assert_eq!(task_snapshot(&connection), before);
+    assert_eq!(connection.query_row("select value from paths", [], |row| row.get::<_, String>(0)).unwrap(), "invalid");
+}

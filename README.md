@@ -46,6 +46,19 @@ or month picker to browse, **Today** to return to the current month, and
 **Back to tasks** or Escape to close it. Clicking a calendar task opens its full
 path in the columns. Book names also reveal their associated task's full path.
 
+## Selecting and moving tasks
+
+Drag a rectangle from empty space in a column to select several tasks. Ctrl-click
+(or Cmd-click) toggles individual tasks; Shift-click selects a range. Drag any
+selected task to move the entire selection, keeping its order and descendants.
+An ordinary click opens a task and clears the selection; it also sets the start
+of the next Shift-click range. A task can still be dragged by itself without
+selecting it first. Right-clicking an unselected task opens actions for that task.
+Drop on a task to change parent, or between rows to reorder. Hover over a parent
+while dragging to open its children. Right-click the selection and choose
+**Delete** to delete all selected tasks and their descendants. Escape cancels a
+drag or clears the selection; clicking empty column space also clears it.
+
 ## Task mindmaps
 
 Select a task and click **Open mindmap** in its active-task sidebar to see that
@@ -84,6 +97,10 @@ or add `?view=mindmap` to start with a 13-task subtree. `single=1` and `deep=1`
 exercise a leaf task and a long descendant chain. `failLoad=1`, `failText=1`,
 `failBookPages=1`, and `slowSave=1` exercise error recovery and pending saves.
 This fixture also uses only in-memory tasks, books, and schedules.
+
+Open `/tests/navigation.preview.html` for mouse selection, group drag/drop,
+context-menu deletion, cancellation, and save/refresh retry checks. Its test
+buttons exercise the real handlers against an in-memory task tree.
 
 Open `/tests/deadlines.preview.html` to check deadline grouping and the calendar;
 `?view=calendar` starts in the calendar, `dense=1` adds enough tasks to check

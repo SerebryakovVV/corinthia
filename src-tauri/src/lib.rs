@@ -22,7 +22,9 @@ pub fn run() {
         .manage(db::DbConnection(sync::Mutex::new(connection)))
         .invoke_handler(tauri::generate_handler![
             crate::db::move_task,
+            crate::db::move_tasks,
             crate::db::delete_task,
+            crate::db::delete_tasks,
             crate::db::get_tasks_by_parent_id,
             crate::db::get_task_subtree,
             crate::db::get_tasks_with_deadlines,
