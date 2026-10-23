@@ -33,14 +33,11 @@ export default function Sidebar() {
   
   return(
     <div id="sidebar">
+      {!isAdding && <SidebarTabs/>}
       <div className="sidebarScroll" ref={sidebarRef}>
-        { isAdding
-        ? <div className="sidebarContent"><AddTaskScreen/></div>
-        : <div>
-            <SidebarTabs/>
-            <div className="sidebarContent">{ sidebarScreens[sidebarTabState] }</div>
-          </div>
-        }
+        <div className="sidebarContent">
+          {isAdding ? <AddTaskScreen/> : sidebarScreens[sidebarTabState]}
+        </div>
       </div>
       <SidebarPathsBlock/>
     </div>

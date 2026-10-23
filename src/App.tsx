@@ -17,10 +17,13 @@ import "./App.css";
 import Sidebar from "./sidebar";
 import ColumnsScreen from "./columnsScreen";
 import MindmapScreen from "./mindmapScreen";
+import DeadlineCalendar from "./deadlineCalendar";
 import { useMainStore } from "./store";
 
 function App() {
   const mindmapRootId = useMainStore(state => state.mindmapRootId)
+  const isCalendarOpen = useMainStore(state => state.isCalendarOpen)
+  if (isCalendarOpen) return <DeadlineCalendar />
   if (mindmapRootId !== null) return <MindmapScreen key={mindmapRootId} rootId={mindmapRootId} />
   return (
     <>

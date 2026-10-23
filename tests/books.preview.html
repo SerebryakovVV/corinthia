@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Book task navigation regression fixture</title>
+    <style>
+      #bookFixtureControls { position: fixed; left: 12px; bottom: 56px; z-index: 30;
+        display: flex; align-items: center; gap: 8px; max-width: 520px; padding: 6px 8px;
+        border-radius: 5px; background: rgb(255 255 255 / 94%); color: #52647a;
+        font: 11px/1.4 sans-serif; }
+      #bookFixtureControls button { padding: 3px 5px; border: 1px solid #d3deee;
+        border-radius: 4px; color: #3d6593; background: #f8f9fb; font: inherit; cursor: pointer; }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <div id="bookFixtureControls">
+      <button type="button" id="checkBookNavigation">Check book navigation</button>
+      <output id="bookFixtureResult" role="status">Ready to check a book in a different task branch.</output>
+    </div>
+    <script type="module">
+      import { mountTaskPreviewFixture } from "./taskPreviewFixture.js";
+      import { useMainStore } from "../src/store.ts";
+
+      // Memory-only tasks/books; the check clicks the actual Books-screen button.
+      await mountTaskPreviewFixture({ initialState: {
+        sidebarTabState: "books", activePath: [null, 2], activeTask: null
+      } });
+      const button = document.getElementById("checkBookNavigation");
+      const result = document.getElementById("bookFixtureResult");
+      const until = async predicate => {
+        const started = Date.now();
+        while (!predicate()) {
+          if (Date.now() - started > 4500) throw new Error("Book navigation timed out.");
+          await new Promise(resolve => setTimeout(resolve, 20));
+        }
+        return predicate();
+      };
+      const runCheck = async () => {
+        button.disabled = true;
+        result.dataset.status = "running";
+        result.textContent = "Checking navigation…";
+        try {
+          useMainStore.setState({ sidebarTabState: "books", activePath: [null, 2], activeTask: null });
+          const book = await until(() => [...document.querySelectorAll(".bookName")]
+            .find(element => element.textContent === "Movement and mobility"));
+          book.click();
+          await until(() => useMainStore.getState().activeTask?.id === 1);
+          const state = useMainStore.getState();
+          if (JSON.stringify(state.activePath) !== JSON.stringify([null, 10, 1])) {
+            throw new Error("Expected the complete Health → Exercise path; got " + JSON.stringify(state.activePath));
+          }
+          if (state.sidebarTabState !== "active_task" || state.isAdding) {
+            throw new Error("The attached task details did not open.");
+          }
+          await until(() => document.querySelector(".columnTask[data-task-id='1']"));
+          result.dataset.status = "passed";
+          result.textContent = "Passed: the book opens Exercise and its complete Health → Exercise path.";
+        } catch (error) {
+          result.dataset.status = "failed";
+          result.textContent = "Failed: " + error;
+        } finally {
+          button.disabled = false;
+        }
+      };
+      button.addEventListener("click", () => { void runCheck(); });
+      if (new URLSearchParams(location.search).has("test")) await runCheck();
+    </script>
+  </body>
+</html>

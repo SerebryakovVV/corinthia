@@ -33,13 +33,15 @@ export function useTaskSelection() {
         invoke<number[]>("get_task_path", { taskId })
       ])
       if (!mounted.current || request !== requestId.current || !isCurrentTaskNavigation(navigation)
-        || useMainStore.getState().activePath !== startingPath) return
+        || useMainStore.getState().activePath !== startingPath) return false
       useMainStore.setState({
         activeTask: task, activePath: [null, ...path],
         sidebarTabState: "active_task", isAdding: false
       })
+      return true
     } catch (error) {
       if (mounted.current && request === requestId.current) setSelectionError(String(error))
+      return false
     } finally {
       if (mounted.current && request === requestId.current) setSelectingTaskId(null)
     }

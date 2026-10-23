@@ -2,15 +2,14 @@ import { invoke } from "@tauri-apps/api/core";
 import { openPath } from "@tauri-apps/plugin-opener";
 import { ExternalLink } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { Book, Task, useMainStore } from "./store";
+import { Book } from "./store";
+import { useTaskSelection } from "./useTaskSelection";
 
 export default function BooksScreen() {
   const [books, setBooks] = useState<Book[]>([])
   const [isLoading, setIsLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
-  const selectRequest = useRef(0)
-  const setActiveTask = useMainStore(state => state.setActiveTask)
-  const setSidebarTabState = useMainStore(state => state.setSidebarTabState)
+  const { selectTask, selectingTaskId, selectionError } = useTaskSelection()
 
   useEffect(() => {
     let cancelled = false
@@ -28,37 +27,25 @@ export default function BooksScreen() {
     loadBooks()
     return () => {
       cancelled = true
-      selectRequest.current += 1
     }
   }, [])
-
-  const handleSelect = async (book: Book) => {
-    const request = ++selectRequest.current
-    setError(null)
-    try {
-      const task = await invoke<Task>("get_task", { id: book.taskId })
-      if (request !== selectRequest.current) return;
-      setActiveTask(task)
-      setSidebarTabState("active_task")
-    } catch (e) {
-      if (request === selectRequest.current) setError(String(e))
-    }
-  }
 
   return(
     <div id="booksScreen">
       {error && <div className="sidebarMessage isError" role="alert">{error}</div>}
+      {selectionError && <div className="sidebarMessage isError" role="alert">{selectionError}</div>}
       {isLoading
         ? <div className="sidebarMessage" role="status">Loading books...</div>
         : !error && books.length === 0 && <div className="sidebarMessage">No books yet.</div>}
       <ul>
-        {books.map(book => <BookItem key={book.id} book={book} onSelect={() => handleSelect(book)} />)}
+        {books.map(book => <BookItem key={book.id} book={book}
+          isSelecting={selectingTaskId === book.taskId} onSelect={() => { void selectTask(book.taskId) }} />)}
       </ul>
     </div>
   )
 }
 
-function BookItem({book, onSelect}: {book: Book, onSelect: () => void}) {
+function BookItem({book, isSelecting, onSelect}: {book: Book, isSelecting: boolean, onSelect: () => void}) {
   const [currentPages, setCurrentPages] = useState(book.currentPages)
   const [formCurrentPages, setFormCurrentPages] = useState(String(book.currentPages))
   const [isEditing, setIsEditing] = useState(false)
@@ -125,7 +112,8 @@ function BookItem({book, onSelect}: {book: Book, onSelect: () => void}) {
   return(
     <li className="bookItem">
       <div className="bookHeader">
-        <button type="button" className="bookName" title={book.name} onClick={handleSelect}>
+        <button type="button" className="bookName" title={book.name} onClick={handleSelect}
+          disabled={isSelecting} aria-busy={isSelecting}>
           {book.name}
         </button>
         <button

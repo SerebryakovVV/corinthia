@@ -27,16 +27,14 @@ export default function ColumnAddTaskButton({columnIndex}: {columnIndex: number}
   }
 
   return(
-    <div className="columnFooter">
-      <button
-        type="button"
-        className="columnAddTaskButton"
-        aria-label="Add task to this column"
-        title="Add task"
-        onClick={() => handleClick()}>
-        <Plus size={16} strokeWidth={1.75} aria-hidden="true"/>
-      </button>
-    </div>
+    <button
+      type="button"
+      className="columnAddTaskButton"
+      aria-label="Add task to this column"
+      title="Add task"
+      onClick={() => handleClick()}>
+      <Plus size={16} strokeWidth={1.75} aria-hidden="true"/>
+    </button>
   )
 }
 

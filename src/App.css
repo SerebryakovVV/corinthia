@@ -93,6 +93,7 @@ button, input, textarea, select {
 }
 
 .column {
+  position: relative;
   display: flex;
   flex-direction: column;
   flex: 0 0 220px;
@@ -107,7 +108,7 @@ button, input, textarea, select {
   min-height: 0;
   overflow-y: auto;
   overflow-x: hidden;
-  padding: 8px 6px 4px;
+  padding: 8px 6px 44px;
   scrollbar-gutter: stable;
 }
 
@@ -168,15 +169,11 @@ button, input, textarea, select {
   color: #6f93c0;
 }
 
-.columnFooter {
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  flex: 0 0 44px;
-  background: var(--surface);
-}
-
 .columnAddTaskButton {
+  position: absolute;
+  bottom: 8px;
+  left: 50%;
+  transform: translateX(-50%);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -227,10 +224,8 @@ button, input, textarea, select {
 }
 
 #sidebarTabs {
-  position: sticky;
-  top: 0;
-  z-index: 1;
   display: flex;
+  flex-shrink: 0;
   flex-wrap: nowrap;
   overflow-x: auto;
   width: 100%;

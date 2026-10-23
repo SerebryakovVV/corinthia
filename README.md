@@ -35,6 +35,14 @@ days. Weekday changes retain existing completion records and the start date.
 Selecting a task from search, deadlines, or repeating schedules reveals its full
 path in the columns.
 
+The deadlines tab groups tasks into **Today**, **Next 7 days** (tomorrow through
+seven days ahead), and **The rest**, which also includes overdue deadlines.
+The first two groups have amber and blue accents. **Open calendar** shows a
+full-window monthly calendar with task names on their due dates. Use the arrows
+or month picker to browse, **Today** to return to the current month, and
+**Back to tasks** or Escape to close it. Clicking a calendar task opens its full
+path in the columns. Book names also reveal their associated task's full path.
+
 ## Task mindmaps
 
 Select a task and click **Open mindmap** in its active-task sidebar to see that
@@ -73,3 +81,11 @@ or add `?view=mindmap` to start with a 13-task subtree. `single=1` and `deep=1`
 exercise a leaf task and a long descendant chain. `failLoad=1`, `failText=1`,
 `failBookPages=1`, and `slowSave=1` exercise error recovery and pending saves.
 This fixture also uses only in-memory tasks, books, and schedules.
+
+Open `/tests/deadlines.preview.html` to check deadline grouping and the calendar;
+`?view=calendar` starts in the calendar, `dense=1` adds enough tasks to check
+sidebar, column, and day-cell scrolling, and `empty=1` checks an empty calendar.
+`failDeadlineLoad=1`, `failSelection=1`, and `slowSelection=1` exercise loading,
+selection retry, and navigation cancellation. The fixture uses only memory.
+Open `/tests/books.preview.html?test=1` to run the book-navigation regression
+check against an initially unrelated task path.

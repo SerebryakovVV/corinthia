@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Deadline groups and calendar UI fixture</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module">
+      // Memory-only dates around today; never accesses the application database.
+      import { addCalendarDays, localDay } from "../src/repeatingTaskDates.ts";
+      import { mountTaskPreviewFixture } from "./taskPreviewFixture.js";
+      const params = new URLSearchParams(location.search);
+      const today = localDay(Date.now() / 1000);
+      const tasks = [
+        { id: 1, name: "Work", parentId: null, position: 0, deadline: null },
+        { id: 2, name: "Send the proposal", parentId: 1, position: 0, deadline: today + 9 * 3600 },
+        { id: 3, name: "Review the designs", parentId: 1, position: 1, deadline: today + 17 * 3600 },
+        { id: 4, name: "Plan next week", parentId: 1, position: 2, deadline: addCalendarDays(today, 1) + 12 * 3600 },
+        { id: 5, name: "Finish the prototype", parentId: 1, position: 3, deadline: addCalendarDays(today, 7) + 23 * 3600 },
+        { id: 6, name: "Write the project notes", parentId: 1, position: 4, deadline: addCalendarDays(today, 8) },
+        { id: 7, name: "Check the invoice", parentId: 1, position: 5, deadline: addCalendarDays(today, -1) },
+        { id: 8, name: "A later milestone", parentId: 1, position: 6, deadline: addCalendarDays(today, 40) },
+        { id: 9, name: "Research", parentId: 1, position: 7, deadline: null },
+        { id: 10, name: "Read the references", parentId: 9, position: 0, deadline: addCalendarDays(today, 3) }
+      ];
+      if (params.has("dense")) for (let i = 0; i < 45; i++) tasks.push({
+        id: 100 + i, name: `Follow-up ${i + 1}`, parentId: 1, position: 8 + i,
+        deadline: addCalendarDays(today, i % 4) + 3600 * (i % 24)
+      });
+      const seeded = tasks.map(task => ({ ...task, description: "Fixture task.", isDone: task.id === 3,
+        createdAt: today, hasChildren: tasks.some(child => child.parentId === task.id) }));
+      await mountTaskPreviewFixture({ tasks: params.has("empty") ? [] : seeded, books: [], schedules: [], initialState: {
+        sidebarTabState: "deadlines", activePath: [null, 1],
+        isCalendarOpen: params.get("view") === "calendar"
+      } });
+    </script>
+  </body>
+</html>

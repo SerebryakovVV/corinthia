@@ -31,6 +31,8 @@ export async function mountTaskPreviewFixture(seed = {}) {
   let failBook = params.has("failBook");
   let failAttachment = params.has("failAttachment");
   let failLoad = params.has("failLoad");
+  let failDeadlineLoad = params.has("failDeadlineLoad");
+  let failSelection = params.has("failSelection");
   let failBookPages = params.has("failBookPages");
   let pickedFiles = 0;
   const nextId = records => Math.max(0, ...records.map(record => record.id)) + 1;
@@ -87,8 +89,14 @@ export async function mountTaskPreviewFixture(seed = {}) {
       }
       if (command === "get_repeating_tasks") return structuredClone(schedules);
       if (command === "get_tasks_by_parent_id") return structuredClone(tasks.filter(task => task.parentId === args.parentId));
-      if (command === "get_tasks_with_deadlines") return structuredClone(tasks.filter(task => task.deadline !== null)
-        .sort((a, b) => a.deadline - b.deadline || a.id - b.id));
+      if (command === "get_tasks_with_deadlines") {
+        if (failDeadlineLoad) {
+          setTimeout(() => { failDeadlineLoad = false; }, 0);
+          throw new Error("Test deadlines could not be loaded. Retry to continue.");
+        }
+        return structuredClone(tasks.filter(task => task.deadline !== null)
+          .sort((a, b) => a.deadline - b.deadline || a.id - b.id));
+      }
       if (command === "search_tasks") {
         if (!args.query.trim()) return [];
         const query = args.query.toLowerCase();
@@ -100,6 +108,8 @@ export async function mountTaskPreviewFixture(seed = {}) {
       if (command === "get_books_by_task_id") return structuredClone(books.filter(book => book.taskId === args.taskId));
       if (command === "get_task") return structuredClone(findTask(args.id));
       if (command === "get_task_path") {
+        if (params.has("slowSelection")) await new Promise(resolve => setTimeout(resolve, 600));
+        if (failSelection) { failSelection = false; throw new Error("Test task could not be opened. Retry to continue."); }
         const path = [];
         let task = findTask(args.taskId);
         while (task) { path.unshift(task.id); task = task.parentId === null ? null : findTask(task.parentId); }
