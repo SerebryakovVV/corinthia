@@ -21,7 +21,7 @@ export default function DeadlineCalendar() {
   const byDay = useMemo(() => {
     const grouped = groupDeadlineTasks(tasks, today)
     const result = new Map<number, typeof tasks>()
-    for (const task of [...grouped.today, ...grouped.upcoming, ...grouped.rest]) {
+    for (const task of [...grouped.overdue, ...grouped.today, ...grouped.upcoming, ...grouped.rest]) {
       const day = localDay(task.deadline!)
       const entries = result.get(day) ?? []
       entries.push(task)

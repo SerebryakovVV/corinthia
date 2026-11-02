@@ -1,0 +1,66 @@
+.groupsHeading { margin: 0 0 12px; color: #627184; font-size: 13px; font-weight: 600; }
+.unsortedBlock { padding-bottom: 22px; border-bottom: 1px solid var(--border); }
+.groupCreate input {
+  display: block; width: 100%; min-width: 0; box-sizing: border-box; padding: 8px 10px;
+  border: 1px solid var(--border); border-radius: 6px; background: var(--surface);
+  color: inherit; font-size: 13px; line-height: 20px;
+}
+.unsortedName::placeholder, .groupCreate input::placeholder { color: #98a2b0; }
+#groupsScreen ul { list-style: none; padding: 0; margin: 0; }
+.unsortedEditor { border: 1px solid var(--border); border-radius: 7px; background: var(--surface); overflow: hidden; }
+.unsortedEditor:focus-within { border-color: var(--field-focus-border); box-shadow: var(--field-focus-shadow); }
+.unsortedRow { border-bottom: 1px solid #e9edf2; }
+.unsortedRowControls { position: relative; min-width: 0; }
+.unsortedName {
+  display: block; flex: 1; width: 100%; min-width: 0; min-height: 36px; padding: 8px 10px; box-sizing: border-box;
+  border: 0; border-radius: 0; background: transparent; color: inherit; font-size: 13px; line-height: 20px;
+  resize: none; overflow: hidden; overflow-wrap: anywhere;
+}
+.unsortedName:focus { background: #f8fafd; outline: none; }
+.unsortedActions { position: absolute; top: 4px; right: 2px; display: flex; border-radius: 4px;
+  background: rgb(255 255 255 / 92%); opacity: 0; pointer-events: none; }
+.unsortedRow:hover .unsortedActions, .unsortedRow:focus-within .unsortedActions, .unsortedRow.isFiling .unsortedActions { opacity: 1; pointer-events: auto; }
+.unsortedName:focus + .unsortedActions { opacity: 0; pointer-events: none; }
+.unsortedEditor .sidebarMessage { margin: 4px 10px 8px; }
+.unsortedDraftRow { min-height: 36px; }
+.groupsEmpty { margin: 8px 0; color: #8b97a6; font-size: 12px; line-height: 1.6; }
+.taskGroupsBlock { margin-top: 22px; }
+.groupCreate { display: flex; align-items: stretch; gap: 6px; margin-bottom: 16px; }
+.groupCreate > .taskButton { flex: 0 0 34px; padding: 4px; }
+.taskGroup { margin-bottom: 8px; }
+.taskGroupHeading { display: flex; align-items: center; gap: 4px; margin: 0; font-size: 13px; font-weight: 500; }
+.taskGroupToggle { display: flex; align-items: center; gap: 7px; width: 100%; padding: 8px 4px;
+  border: 0; border-radius: 5px; background: transparent; color: #52647a; font: inherit; text-align: left; cursor: pointer; }
+.taskGroupToggle:hover:enabled { background: #eef2f8; }
+.taskGroupHeading .taskGroupToggle { flex: 1; min-width: 0; }
+.taskGroupToggle > svg { flex-shrink: 0; color: #8b97a6; }
+.taskGroupName { min-width: 0; flex: 1; overflow-wrap: anywhere; }
+.taskGroupCount { color: #95a0af; font-size: 11px; font-variant-numeric: tabular-nums; }
+.taskGroup > div { margin-left: 11px; padding-left: 12px; border-left: 1px solid var(--border); }
+.groupTaskLink { display: block; width: 100%; padding: 6px; box-sizing: border-box; border: 0; border-radius: 4px;
+  background: transparent; color: inherit; font-size: 13px; text-align: left; overflow-wrap: anywhere; cursor: pointer; }
+.groupTaskLink:hover:enabled { background: var(--selection); color: var(--accent); }
+.groupTaskLink:disabled, .taskGroupToggle:disabled { opacity: .6; cursor: wait; }
+.inboxParentPicker { margin: 0 8px 8px; padding: 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); }
+.inboxParentHeading { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 7px; color: #65758a; font-size: 11px; }
+.inboxCancel { padding: 2px; border: 0; background: transparent; color: var(--accent); cursor: pointer; font-size: 11px; }
+.parentOptions { max-height: 200px; overflow-y: auto; }
+.inboxActiveParent { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; width: 100%; margin: 2px 0 10px; padding: 7px 9px; text-align: left; }
+.inboxActiveParentName { display: block; max-width: 100%; font-size: 11px; color: #7e8d9f; overflow-wrap: anywhere; }
+.taskGroupMembership { margin: 18px 0; }
+.taskGroupMembershipToggle { display: flex; align-items: center; gap: 7px; width: 100%; padding: 4px 0; border: 0;
+  border-radius: 4px; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.taskGroupMembershipToggle > svg { color: #8b97a6; }
+.taskGroupMembershipToggle:hover { color: var(--accent); }
+.taskGroupChoices { display: flex; flex-direction: column; gap: 7px; }
+.taskGroupChoice { display: flex; align-items: center; gap: 8px; font-size: 13px; color: #52647a; overflow-wrap: anywhere; cursor: pointer; }
+.taskGroupChoice input { flex-shrink: 0; margin: 0; width: 14px; height: 14px; accent-color: var(--accent); }
+.groupCreate input:focus {
+  border-color: var(--field-focus-border); outline: none; box-shadow: var(--field-focus-shadow);
+}
+.taskGroupToggle:focus-visible, .taskGroupMembershipToggle:focus-visible, .groupTaskLink:focus-visible, .inboxCancel:focus-visible, .taskGroupChoice input:focus-visible {
+  outline: 2px solid var(--focus); outline-offset: 1px;
+}
+@media (hover: none) {
+  .unsortedActions { opacity: 1; pointer-events: auto; }
+}

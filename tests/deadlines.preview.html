@@ -7,10 +7,12 @@
   </head>
   <body>
     <div id="root"></div>
+    <output id="deadlineFixtureResult" role="status" hidden></output>
     <script type="module">
       // Memory-only dates around today; never accesses the application database.
       import { addCalendarDays, localDay } from "../src/repeatingTaskDates.ts";
       import { mountTaskPreviewFixture } from "./taskPreviewFixture.js";
+      import { useMainStore } from "../src/store.ts";
       const params = new URLSearchParams(location.search);
       const today = localDay(Date.now() / 1000);
       const tasks = [
@@ -35,6 +37,54 @@
         sidebarTabState: "deadlines", activePath: [null, 1],
         isCalendarOpen: params.get("view") === "calendar"
       } });
+      if (params.has("test")) {
+        const result = document.getElementById("deadlineFixtureResult");
+        result.hidden = false;
+        Object.assign(result.style, { position: "fixed", left: "12px", bottom: "56px", zIndex: "30",
+          padding: "6px 8px", background: "white", color: "#52647a", font: "11px/1.4 sans-serif" });
+        const until = async predicate => {
+          const started = Date.now();
+          while (!predicate()) {
+            if (Date.now() - started > 4500) throw new Error("Deadline/search check timed out.");
+            await new Promise(resolve => setTimeout(resolve, 20));
+          }
+          return predicate();
+        };
+        result.dataset.status = "running";
+        result.textContent = "Checking deadline groups and search focus…";
+        try {
+          useMainStore.setState({ isCalendarOpen: false, sidebarTabState: "deadlines" });
+          await until(() => document.querySelectorAll(".deadlineGroup").length === 4);
+          const order = [...document.querySelectorAll(".deadlineGroup")].map(group => group.classList[1]);
+          if (order.join(",") !== "overdue,today,upcoming,rest") throw new Error("Incorrect group order: " + order);
+          if (!params.has("empty")) {
+            if (!document.querySelector(".deadlineGroup.overdue").textContent.includes("Check the invoice")) {
+              throw new Error("Overdue invoice is missing from the first group.");
+            }
+            document.querySelector(".deadlineCalendarButton").click();
+            await until(() => document.querySelector(".deadlineCalendar"));
+            // Yesterday may be in the previous month; jump to its month before checking the entry.
+            const yesterday = new Date(addCalendarDays(today, -1) * 1000);
+            const monthInput = document.querySelector(".calendarMonthInput");
+            const month = `${yesterday.getFullYear()}-${String(yesterday.getMonth() + 1).padStart(2, "0")}`;
+            if (monthInput.value !== month) document.querySelector('[aria-label="Previous month"]').click();
+            await until(() => [...document.querySelectorAll(".calendarTask.overdue")]
+              .some(task => task.textContent === "Check the invoice"));
+          }
+          useMainStore.setState({ isCalendarOpen: false });
+          for (let attempt = 0; attempt < 2; attempt++) {
+            useMainStore.getState().setSidebarTabState("search");
+            await until(() => document.activeElement === document.querySelector('[aria-label="Search tasks"]'));
+            useMainStore.getState().setSidebarTabState("deadlines");
+            await until(() => document.querySelector("#deadlinesScreen"));
+          }
+          result.dataset.status = "passed";
+          result.textContent = "Passed: overdue comes first, stays on the calendar, and search opens focused.";
+        } catch (error) {
+          result.dataset.status = "failed";
+          result.textContent = "Failed: " + error;
+        }
+      }
     </script>
   </body>
 </html>

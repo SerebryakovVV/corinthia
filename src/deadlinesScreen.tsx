@@ -8,6 +8,7 @@ import { localDay } from "./repeatingTaskDates";
 import "./deadlines.css";
 
 const groups: { id: DeadlineGroup, label: string }[] = [
+  { id: "overdue", label: "Overdue" },
   { id: "today", label: "Today" },
   { id: "upcoming", label: "Next 7 days" },
   { id: "rest", label: "The rest" }

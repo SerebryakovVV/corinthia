@@ -32,6 +32,15 @@ export async function mountTaskPreviewFixture(seed = {}) {
     { id: 3, name: "Everyday stretching", path: "C:/Books/everyday-stretching.pdf",
       totalPages: 90, currentPages: 0, taskId: 1 }
   ]);
+  const unsortedTasks = structuredClone(seed.unsortedTasks ?? [
+    { id: 1, name: "Plan next week's meals" },
+    { id: 2, name: "Find a new book" }
+  ]);
+  const taskGroups = structuredClone(seed.taskGroups ?? [
+    { id: 1, name: "Focus", isCollapsed: false, taskIds: tasks.filter(task => task.id === 1).map(task => task.id) },
+    { id: 2, name: "Reading list", isCollapsed: false, taskIds: tasks.filter(task => task.id === 2).map(task => task.id) }
+  ]).map(group => ({ ...group, isCollapsed: group.isCollapsed ?? false,
+    taskIds: group.taskIds ?? (group.tasks ?? []).map(task => typeof task === "number" ? task : task.id) }));
   const params = new URLSearchParams(location.search);
   let failCompletion = params.has("failCompletion");
   let failText = params.has("failText");
@@ -41,6 +50,10 @@ export async function mountTaskPreviewFixture(seed = {}) {
   let failDeadlineLoad = params.has("failDeadlineLoad");
   let failSelection = params.has("failSelection");
   let failBookPages = params.has("failBookPages");
+  let failGroupLoad = params.has("failGroupLoad");
+  let failGroupSave = params.has("failGroupSave");
+  let failInboxLoad = params.has("failInboxLoad");
+  let failInboxSave = params.has("failInboxSave");
   let pickedFiles = 0;
   const nextId = records => Math.max(0, ...records.map(record => record.id)) + 1;
   const findTask = id => {
@@ -83,8 +96,121 @@ export async function mountTaskPreviewFixture(seed = {}) {
   const checkAttachmentSave = () => {
     if (failAttachment) { failAttachment = false; throw new Error("Test attachment change could not be saved."); }
   };
+  const findUnsorted = id => {
+    const task = unsortedTasks.find(task => task.id === id);
+    if (!task) throw new Error("Unsorted task no longer exists.");
+    return task;
+  };
+  const findGroup = id => {
+    const group = taskGroups.find(group => group.id === id);
+    if (!group) throw new Error("Group no longer exists.");
+    return group;
+  };
+  const groupResult = group => structuredClone({ id: group.id, name: group.name, isCollapsed: group.isCollapsed,
+    tasks: tasks.filter(task => group.taskIds.includes(task.id)).sort((a, b) => a.name.localeCompare(b.name) || a.id - b.id) });
+  const requiredName = name => {
+    const value = name.trim();
+    if (!value) throw new Error("A name is required.");
+    return value;
+  };
+  const groupName = (name, id = null) => {
+    const value = requiredName(name);
+    if (taskGroups.some(group => group.id !== id && group.name.toLowerCase() === value.toLowerCase())) {
+      throw new Error("A group with this name already exists.");
+    }
+    return value;
+  };
+  const checkGroupSave = async () => {
+    if (params.has("slowSave")) await new Promise(resolve => setTimeout(resolve, 600));
+    if (failGroupSave) { failGroupSave = false; throw new Error("Test group change could not be saved."); }
+  };
+  const checkInboxSave = async () => {
+    if (params.has("slowSave")) await new Promise(resolve => setTimeout(resolve, 600));
+    if (failInboxSave) { failInboxSave = false; throw new Error("Test unsorted task could not be saved."); }
+  };
   window.__TAURI_INTERNALS__ = {
     async invoke(command, args = {}) {
+      if (command === "get_unsorted_tasks") {
+        if (failInboxLoad) {
+          setTimeout(() => { failInboxLoad = false; }, 0);
+          throw new Error("Test unsorted tasks could not be loaded. Retry to continue.");
+        }
+        return structuredClone(unsortedTasks);
+      }
+      if (command === "add_unsorted_tasks") {
+        await checkInboxSave();
+        const names = args.names.map(name => name.trim()).filter(Boolean);
+        if (!names.length) throw new Error("Enter at least one task.");
+        const firstId = nextId(unsortedTasks);
+        const added = names.map((name, index) => ({ id: firstId + index, name }));
+        unsortedTasks.push(...added);
+        return structuredClone(added);
+      }
+      if (command === "rename_unsorted_task") {
+        await checkInboxSave();
+        findUnsorted(args.id).name = requiredName(args.name);
+        return;
+      }
+      if (command === "delete_unsorted_task") {
+        await checkInboxSave();
+        const task = findUnsorted(args.id);
+        unsortedTasks.splice(unsortedTasks.indexOf(task), 1);
+        return;
+      }
+      if (command === "file_unsorted_task") {
+        await checkInboxSave();
+        findTask(args.parentId);
+        const unsorted = findUnsorted(args.id);
+        const task = { id: nextId(tasks), name: unsorted.name, description: null, parentId: args.parentId,
+          deadline: null, isDone: false, createdAt: Math.floor(Date.now() / 1000),
+          position: tasks.filter(task => task.parentId === args.parentId).length, hasChildren: false };
+        tasks.push(task);
+        unsortedTasks.splice(unsortedTasks.indexOf(unsorted), 1);
+        refreshChildren();
+        return structuredClone(task);
+      }
+      if (command === "get_task_groups") {
+        if (params.has("slowGroupLoad")) await new Promise(resolve => setTimeout(resolve, 300));
+        if (failGroupLoad) {
+          setTimeout(() => { failGroupLoad = false; }, 0);
+          throw new Error("Test groups could not be loaded. Retry to continue.");
+        }
+        return taskGroups.map(groupResult);
+      }
+      if (command === "create_task_group") {
+        await checkGroupSave();
+        const group = { id: nextId(taskGroups), name: groupName(args.name), isCollapsed: false, taskIds: [] };
+        taskGroups.push(group);
+        return groupResult(group);
+      }
+      if (command === "rename_task_group") {
+        await checkGroupSave();
+        findGroup(args.groupId).name = groupName(args.name, args.groupId);
+        return;
+      }
+      if (command === "delete_task_group") {
+        await checkGroupSave();
+        const group = findGroup(args.groupId);
+        taskGroups.splice(taskGroups.indexOf(group), 1);
+        return;
+      }
+      if (command === "set_task_group_collapsed") {
+        await checkGroupSave();
+        findGroup(args.groupId).isCollapsed = args.isCollapsed;
+        return;
+      }
+      if (command === "get_task_group_ids") {
+        findTask(args.taskId);
+        return taskGroups.filter(group => group.taskIds.includes(args.taskId)).map(group => group.id);
+      }
+      if (command === "set_task_group_membership") {
+        await checkGroupSave();
+        findTask(args.taskId);
+        const group = findGroup(args.groupId);
+        group.taskIds = group.taskIds.filter(id => id !== args.taskId);
+        if (args.isMember) group.taskIds.push(args.taskId);
+        return;
+      }
       if (command === "get_task_subtree") {
         if (failLoad) {
           // Both StrictMode effect runs belong to the same failed load attempt.
@@ -253,6 +379,7 @@ export async function mountTaskPreviewFixture(seed = {}) {
             if (ids.has(records[index].taskId)) records.splice(index, 1);
           }
         }
+        for (const group of taskGroups) group.taskIds = group.taskIds.filter(id => !ids.has(id));
         tasks.filter(sibling => sibling.parentId === task.parentId && sibling.position > task.position)
           .forEach(sibling => { sibling.position--; });
         refreshChildren();
@@ -263,7 +390,7 @@ export async function mountTaskPreviewFixture(seed = {}) {
   };
   useMainStore.setState(seed.initialState ?? (params.get("view") === "active"
     ? { sidebarTabState: "active_task", activeTask: structuredClone(findTask(1)), activePath: [null, 10, 1] }
-    : { sidebarTabState: ["search", "deadlines", "books"].includes(params.get("view"))
+    : { sidebarTabState: ["search", "deadlines", "books", "groups"].includes(params.get("view"))
       ? params.get("view") : "repeating_tasks" }));
   await import("../src/main.tsx");
 }

@@ -1,6 +1,7 @@
 pub mod db;
 pub mod repeating_tasks;
 pub mod task_details;
+pub mod task_groups;
 use std::sync;
 use rusqlite;
 
@@ -16,6 +17,7 @@ pub fn run() {
     connection.execute("PRAGMA foreign_keys = ON", []).unwrap();
     connection.execute("create index if not exists idx_tasks_parent_id on tasks(parent_id)", []).unwrap();
     repeating_tasks::migrate_repeating_tasks(&connection).expect("Failed to migrate repeating schedules");
+    task_groups::migrate_task_groups(&connection).expect("Failed to migrate task groups and inbox");
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
@@ -30,6 +32,18 @@ pub fn run() {
             crate::db::get_tasks_with_deadlines,
             crate::db::search_tasks,
             crate::db::add_task,
+            crate::task_groups::get_unsorted_tasks,
+            crate::task_groups::add_unsorted_tasks,
+            crate::task_groups::rename_unsorted_task,
+            crate::task_groups::delete_unsorted_task,
+            crate::task_groups::file_unsorted_task,
+            crate::task_groups::get_task_groups,
+            crate::task_groups::create_task_group,
+            crate::task_groups::rename_task_group,
+            crate::task_groups::delete_task_group,
+            crate::task_groups::set_task_group_collapsed,
+            crate::task_groups::get_task_group_ids,
+            crate::task_groups::set_task_group_membership,
             crate::db::get_books,
             crate::task_details::add_book,
             crate::task_details::rename_book,

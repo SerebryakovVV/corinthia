@@ -1,11 +1,12 @@
 import { useMainStore } from "./store"
-import { Search, BookOpenText, CalendarSync, ClipboardClock, ScrollText  } from 'lucide-react';
+import { Search, BookOpenText, CalendarSync, ClipboardClock, ScrollText, Layers } from 'lucide-react';
 
 const tabs = [
   { value: "active_task", label: "Active task", Icon: ScrollText },
   { value: "deadlines", label: "Deadlines", Icon: ClipboardClock },
   { value: "repeating_tasks", label: "Repeating tasks", Icon: CalendarSync },
   { value: "books", label: "Books", Icon: BookOpenText },
+  { value: "groups", label: "Inbox & groups", Icon: Layers },
   { value: "search", label: "Search", Icon: Search }
 ] as const
 

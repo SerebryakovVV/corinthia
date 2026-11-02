@@ -38,13 +38,32 @@ Schedule changes begin tomorrow, keeping past settings and completion history.
 Selecting a task from search, deadlines, or a schedule's **Open task** action
 reveals its full path in the columns.
 
-The deadlines tab groups tasks into **Today**, **Next 7 days** (tomorrow through
-seven days ahead), and **The rest**, which also includes overdue deadlines.
-The first two groups have amber and blue accents. **Open calendar** shows a
+The deadlines tab groups tasks into **Overdue**, **Today**, **Next 7 days** (tomorrow
+through seven days ahead), and **The rest**, in that order. Overdue, today, and
+upcoming groups have red, amber, and blue accents. **Open calendar** shows a
 full-window monthly calendar with task names on their due dates. Use the arrows
 or month picker to browse, **Today** to return to the current month, and
 **Back to tasks** or Escape to close it. Clicking a calendar task opens its full
 path in the columns. Book names also reveal their associated task's full path.
+
+## Inbox and groups
+
+The **Inbox & groups** tab starts with one continuous unsorted task block.
+Type in its empty bottom row; Enter or leaving the field saves the task and
+leaves a fresh empty row below. Long names wrap and grow vertically. Existing
+rows are editable, with small dividers between tasks. Move and delete buttons
+appear over the full-width text on hover or keyboard focus. Open a row's arrow, navigate the columns,
+and choose **Select active task** to file it under that task, or search for a
+parent directly. The inbox stays open while navigating the columns.
+Captured entries remain in the inbox until filed or deleted.
+
+Create groups below the inbox. Each group collapses independently and remembers
+its state. Group lists show task names; clicking a name opens the task details
+and reveals its full path. Expand **Groups** in task details to add or remove
+memberships with its checkboxes. A task can belong to multiple groups while keeping its
+existing parent. Inbox entries, groups, and memberships persist in SQLite.
+The trash button beside a group deletes the group and its memberships, keeping
+the tasks and their parents intact.
 
 ## Selecting and moving tasks
 
@@ -107,5 +126,14 @@ Open `/tests/deadlines.preview.html` to check deadline grouping and the calendar
 sidebar, column, and day-cell scrolling, and `empty=1` checks an empty calendar.
 `failDeadlineLoad=1`, `failSelection=1`, and `slowSelection=1` exercise loading,
 selection retry, and navigation cancellation. The fixture uses only memory.
+Append `?test=1` to check overdue-first ordering, overdue calendar entries, and
+search focus when reopening the tab.
 Open `/tests/books.preview.html?test=1` to run the book-navigation regression
 check against an initially unrelated task path.
+
+Open `/tests/groups.preview.html` for the inbox and groups fixture, or add
+`?test=1` to run Enter/blur capture, growing rows, editing, deletion, parent filing,
+column navigation, group collapse, and membership checks. Add `&failInboxSave=1&failGroupSave=1&slowSave=1`
+to exercise save retry and pending states. `?empty=1` checks the empty view;
+`?failInboxLoad=1&failGroupLoad=1` exercises independent load retries.
+The fixture uses only memory and never accesses the application database.

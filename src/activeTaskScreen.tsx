@@ -8,6 +8,7 @@ import EditableTaskText from "./editableTaskText";
 import { AddBook, TaskDeadline } from "./taskAttachmentForms";
 import { TaskBookCard, TaskScheduleCard } from "./taskAttachmentCards";
 import { useTaskEditorActivity } from "./taskEditorActivity";
+import TaskGroupMembership from "./taskGroupMembership";
 
 export default function ActiveTaskScreen() {
   const activeTask = useMainStore(state => state.activeTask)
@@ -89,6 +90,7 @@ export function TaskDetails({ task, embedded = false, onDeleted }: {
           day: "numeric", month: "short", year: "numeric"
         })}</div>
       </fieldset>
+      <TaskGroupMembership taskId={task.id} />
       <h3 className="taskSectionHeading">Attachments</h3>
       <TaskDeadline task={task} />
       {isLoading && <div className="sidebarMessage" role="status">Loading attachments…</div>}

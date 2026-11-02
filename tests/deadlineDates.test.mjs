@@ -19,7 +19,7 @@ test("today includes every time on the current local day", () => {
   const today = timestamp("2026-10-23T15:30:00");
   assert.equal(deadlineGroup(day("2026-10-23"), today), "today");
   assert.equal(deadlineGroup(timestamp("2026-10-23T23:59:59"), today), "today");
-  assert.equal(deadlineGroup(timestamp("2026-10-22T23:59:59"), today), "rest");
+  assert.equal(deadlineGroup(timestamp("2026-10-22T23:59:59"), today), "overdue");
 });
 
 test("the next seven days include tomorrow and the entire seventh day", () => {
@@ -27,7 +27,7 @@ test("the next seven days include tomorrow and the entire seventh day", () => {
   assert.equal(deadlineGroup(day("2026-10-24"), today), "upcoming");
   assert.equal(deadlineGroup(timestamp("2026-10-30T23:59:59"), today), "upcoming");
   assert.equal(deadlineGroup(day("2026-10-31"), today), "rest");
-  assert.equal(deadlineGroup(day("2026-09-30"), today), "rest");
+  assert.equal(deadlineGroup(day("2026-09-30"), today), "overdue");
 });
 
 test("upcoming boundaries use local dates across both DST changes", () => {
@@ -45,12 +45,29 @@ test("grouping excludes absent and invalid deadlines without mutating input", ()
     task(10, null), task(11, NaN), task(12, Infinity), task(13, 1e20), task(14, undefined)
   ]);
   const groups = groupDeadlineTasks(tasks, day("2026-10-23"));
+  assert.deepEqual(Object.keys(groups), ["overdue", "today", "upcoming", "rest"]);
+  assert.deepEqual(groups.overdue.map(({ id }) => id), [8]);
   assert.deepEqual(groups.today.map(({ id }) => id), [5, 3, 4]);
   assert.deepEqual(groups.upcoming.map(({ id }) => id), [9]);
-  assert.deepEqual(groups.rest.map(({ id }) => id), [8, 7]);
+  assert.deepEqual(groups.rest.map(({ id }) => id), [7]);
   assert.equal(groups.today[0], tasks[3]);
   assert.deepEqual(tasks.map(({ id }) => id), [9, 4, 3, 5, 7, 8, 10, 11, 12, 13, 14]);
-  assert.deepEqual(groupDeadlineTasks([], day("2026-10-23")), { today: [], upcoming: [], rest: [] });
+  assert.deepEqual(groupDeadlineTasks([], day("2026-10-23")), { overdue: [], today: [], upcoming: [], rest: [] });
+});
+
+test("overdue groups keep chronological order and change at the local day boundary", () => {
+  const tasks = [
+    task(3, timestamp("2026-11-01T23:59:59")),
+    task(2, timestamp("2026-10-31T23:59:59")),
+    task(1, timestamp("2026-10-31T23:59:59")),
+    task(4, day("2026-11-02"))
+  ];
+  const beforeMidnight = groupDeadlineTasks(tasks, timestamp("2026-11-01T23:59:59"));
+  assert.deepEqual(beforeMidnight.overdue.map(({ id }) => id), [1, 2]);
+  assert.deepEqual(beforeMidnight.today.map(({ id }) => id), [3]);
+  const afterMidnight = groupDeadlineTasks(tasks, day("2026-11-02"));
+  assert.deepEqual(afterMidnight.overdue.map(({ id }) => id), [1, 2, 3]);
+  assert.deepEqual(afterMidnight.today.map(({ id }) => id), [4]);
 });
 
 test("month starts and navigation discard the day and time without overflowing", () => {

@@ -1,15 +1,18 @@
 .deadlineCalendarButton { width: 100%; margin: 0 0 20px; }
 .deadlineGroup { --deadline-color: #8591a0; margin-bottom: 24px; }
+.deadlineGroup.overdue, .calendarTask.overdue { --deadline-color: #b57070; }
 .deadlineGroup.today, .calendarTask.today { --deadline-color: #be8240; }
 .deadlineGroup.upcoming, .calendarTask.upcoming { --deadline-color: #628cb9; }
 .deadlineGroupHeading { display: flex; align-items: center; gap: 8px; margin: 0 0 12px; color: #627184; font-size: 12px; font-weight: 600; }
 .deadlineGroupDot, .calendarTaskDot { flex: 0 0 6px; width: 6px; height: 6px; border-radius: 50%; background: var(--deadline-color); }
 .deadlineGroupCount { margin-left: auto; color: #95a0af; font-size: 11px; font-variant-numeric: tabular-nums; }
+.deadlineGroup.overdue .deadlineGroupHeading { color: #a36060; }
 .deadlineGroup.today .deadlineGroupHeading { color: #a66f32; }
 .deadlineGroup.upcoming .deadlineGroupHeading { color: #527fae; }
 .deadlineEmpty { margin: 0; padding: 2px 0 4px 14px; color: #98a2b0; font-size: 12px; }
 .deadlineGroup .deadlineButton { padding: 11px 0 11px 12px; border-left: 2px solid transparent; border-radius: 0; }
 .deadlineGroup .deadlineItem:first-child .deadlineButton { padding-top: 11px; }
+.deadlineGroup.overdue .deadlineButton { border-left-color: #e6bebe; }
 .deadlineGroup.today .deadlineButton { border-left-color: #e7c79f; }
 .deadlineGroup.upcoming .deadlineButton { border-left-color: #c2d6eb; }
 .deadlineGroup .deadlineButton:hover:enabled { background: rgb(234 241 251 / 60%); }
@@ -39,6 +42,7 @@
 .calendarDayCount { color: #a0aaba; font-size: 10px; }
 .calendarTasks { flex: 1; min-height: 0; overflow-y: auto; list-style: none; margin: 0; padding: 0 2px 2px; }
 .calendarTask { --deadline-color: #a0acbb; display: flex; align-items: center; gap: 6px; width: 100%; min-width: 0; margin: 0 0 3px; padding: 4px 5px; border: 0; border-radius: 4px; background: #f1f4f8; color: #586b80; text-align: left; cursor: pointer; font-size: 11px; line-height: 17px; }
+.calendarTask.overdue { background: #f8eaea; color: #986464; }
 .calendarTask.today { background: #f8eddc; color: #946831; }
 .calendarTask.upcoming { background: #eaf1f9; color: #547ba5; }
 .calendarTask:hover:enabled { background: #dfe9f5; color: var(--accent); }

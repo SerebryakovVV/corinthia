@@ -25,7 +25,7 @@ export type Book = {
   taskId: number
 }
 
-type SidebarTab = "active_task" | "deadlines" | "repeating_tasks" | "books" | "search"
+type SidebarTab = "active_task" | "deadlines" | "repeating_tasks" | "books" | "groups" | "search"
 
 export type DbPath = {
   id: number,
@@ -39,6 +39,10 @@ type mainStoreType = {
   activePath: ActivePath,   
   savedPaths: DbPath[],
   sidebarTabState: SidebarTab,
+  inboxDraft: string,
+  inboxSaving: boolean,
+  inboxError: string | null,
+  setInboxDraft: (draft: string) => void,
   repeatingHistoryId: number | null,
   openRepeatingHistory: (id: number) => void,
   newTaskParentId: number | null,
@@ -73,6 +77,10 @@ export const useMainStore = create<mainStoreType>((set) => ({
   activePath: [null],
   savedPaths: [],
   sidebarTabState: "active_task",
+  inboxDraft: "",
+  inboxSaving: false,
+  inboxError: null,
+  setInboxDraft: inboxDraft => set({ inboxDraft }),
   repeatingHistoryId: null,
   openRepeatingHistory: repeatingHistoryId => set({
     repeatingHistoryId, sidebarTabState: "repeating_tasks", isAdding: false,

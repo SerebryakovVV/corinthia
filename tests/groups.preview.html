@@ -1,0 +1,278 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Inbox and groups UI fixture</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <output id="groupsFixtureResult" role="status" hidden></output>
+    <script type="module">
+      // Exercises the real React screens using memory-only records.
+      import { mountTaskPreviewFixture } from "./taskPreviewFixture.js";
+      import { useMainStore } from "../src/store.ts";
+      const params = new URLSearchParams(location.search);
+      const tasks = [
+        { id: 1, name: "Projects", parentId: null, position: 0, hasChildren: true },
+        { id: 2, name: "Existing parent", parentId: 1, position: 0, hasChildren: false }
+      ].map(task => ({ ...task, description: "Fixture task.", deadline: null, isDone: false,
+        createdAt: Math.floor(Date.now() / 1000) }));
+      await mountTaskPreviewFixture({ tasks, books: [], schedules: [],
+        unsortedTasks: params.has("empty") ? [] : [{ id: 1, name: "First idea" }, { id: 2, name: "Second idea" }],
+        taskGroups: params.has("empty") ? [] : [{ id: 1, name: "Focus", isCollapsed: false, taskIds: [2] }],
+        initialState: { sidebarTabState: "groups", activePath: [null, 1] }
+      });
+      if (params.has("test")) {
+        const result = document.getElementById("groupsFixtureResult");
+        result.hidden = false;
+        Object.assign(result.style, { position: "fixed", left: "12px", bottom: "56px", zIndex: "30",
+          padding: "6px 8px", maxWidth: "500px", background: "white", color: "#52647a", font: "11px/1.4 sans-serif" });
+        const until = async (predicate, message = "Inbox/group check timed out.") => {
+          const started = Date.now();
+          while (true) {
+            const value = await predicate();
+            if (value) return value;
+            if (Date.now() - started > 8000) throw new Error(message);
+            await new Promise(resolve => setTimeout(resolve, 20));
+          }
+        };
+        const assert = (condition, message) => { if (!condition) throw new Error(message); };
+        const input = (element, value) => {
+          const prototype = element instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+          Object.getOwnPropertyDescriptor(prototype, "value").set.call(element, value);
+          element.dispatchEvent(new Event("input", { bubbles: true }));
+        };
+        const invoke = (command, args) => window.__TAURI_INTERNALS__.invoke(command, args);
+        const groupsTab = () => document.querySelector('[aria-label="Inbox & groups"]');
+        const rows = () => [...document.querySelectorAll(".unsortedRow")];
+        const draft = () => document.querySelector('.unsortedDraftRow [aria-label="New unsorted task"]');
+        const pressEnter = element => element.dispatchEvent(new KeyboardEvent("keydown", {
+          key: "Enter", code: "Enter", bubbles: true, cancelable: true
+        }));
+        const groupSection = name => [...document.querySelectorAll(".taskGroup")]
+          .find(group => group.querySelector(".taskGroupName")?.textContent === name);
+        let pendingGroupFailure = params.has("failGroupSave");
+        const createGroup = async name => {
+          const field = await until(() => document.querySelector('[aria-label="New group name"]'));
+          input(field, name);
+          await until(() => !document.querySelector('[aria-label="Create group"]').disabled, "Group creation remained disabled.");
+          document.querySelector(".groupCreate").requestSubmit();
+          if (pendingGroupFailure) {
+            await until(() => document.querySelector(".taskGroupsBlock [role=alert]"), "Expected group-save failure was not shown.");
+            assert(!groupSection(name), "Failed group creation changed the group list.");
+            assert(document.querySelector('[aria-label="New group name"]').value === name, "Failed group creation lost the name.");
+            pendingGroupFailure = false;
+            document.querySelector(".groupCreate").requestSubmit();
+          }
+          await until(() => groupSection(name), "Created group did not appear.");
+        };
+        result.dataset.status = "running";
+        result.textContent = "Checking inline inbox, parent selection, and collapsible groups…";
+        try {
+          await until(() => draft());
+          if (params.has("failInboxLoad")) {
+            const error = await until(() => document.querySelector(".unsortedBlock [role=alert]"));
+            error.querySelector("button").click();
+          }
+          if (params.has("failGroupLoad")) {
+            const error = await until(() => document.querySelector(".taskGroupsBlock [role=alert]"));
+            error.querySelector("button").click();
+          }
+          await until(() => !draft().readOnly, "Inbox did not finish loading.");
+          const initialRows = params.has("empty") ? 0 : 2;
+          assert(rows().length === initialRows, "Initial inbox rows did not load.");
+          // Enter saves pasted lines, ignores blank lines, and leaves one empty final row.
+          draft().focus();
+          input(draft(), "New idea\n\nAnother idea");
+          await until(() => useMainStore.getState().inboxDraft.includes("Another idea"));
+          pressEnter(draft());
+          if (params.has("failInboxSave")) {
+            await until(() => useMainStore.getState().inboxError && !useMainStore.getState().inboxSaving);
+            assert(rows().length === initialRows, "Failed capture changed the inbox.");
+            assert(draft().value.includes("Another idea"), "Failed capture lost the draft.");
+            draft().focus(); pressEnter(draft());
+          }
+          await until(() => rows().length === initialRows + 2 && !draft().value && !useMainStore.getState().inboxSaving);
+          assert((await invoke("get_unsorted_tasks")).length === initialRows + 2, "Multiline Enter capture did not persist.");
+          assert(document.querySelectorAll(".unsortedDraftRow").length === 1
+            && document.querySelector(".unsortedList").lastElementChild.classList.contains("unsortedDraftRow"), "The inbox needs one blank bottom row.");
+          const rowControls = rows()[0].querySelector(".unsortedRowControls");
+          const titleWidth = rowControls.querySelector("textarea").getBoundingClientRect().width;
+          assert(Math.abs(titleWidth - rowControls.getBoundingClientRect().width) <= 1,
+            "Inbox actions reserve horizontal space instead of allowing the title to span the full row.");
+          assert(getComputedStyle(rowControls.querySelector(".unsortedActions")).position === "absolute",
+            "Inbox hover actions should overlay the full-width title.");
+          assert(document.activeElement === draft(), "Enter did not keep focus in the fresh input.");
+          // Enter followed immediately by blur must not append the same result twice.
+          input(draft(), "Enter and blur once");
+          await until(() => useMainStore.getState().inboxDraft === "Enter and blur once");
+          pressEnter(draft()); draft().blur();
+          await until(() => !useMainStore.getState().inboxSaving && !draft().value);
+          assert(rows().length === initialRows + 3, "Enter followed by blur duplicated the inbox row.");
+          assert((await invoke("get_unsorted_tasks")).filter(item => item.name === "Enter and blur once").length === 1,
+            "Enter followed by blur created duplicate records.");
+          rows().at(-1).querySelector(".isDanger").click();
+          await until(() => rows().length === initialRows + 2);
+          // Saved textareas grow to expose the complete title, then save edits on blur.
+          const first = rows()[0].querySelector("textarea");
+          const shortHeight = first.getBoundingClientRect().height;
+          first.focus(); input(first, "A long unsorted task title that remains entirely visible while editing. ".repeat(16));
+          await until(() => first.getBoundingClientRect().height > shortHeight + 20, "The saved title did not grow with its content.");
+          assert(first.getBoundingClientRect().height >= first.scrollHeight - 2, "The growing title still crops its content.");
+          first.focus(); input(first, "Edited idea");
+          await until(() => first.value === "Edited idea");
+          draft().focus();
+          await until(async () => (await invoke("get_unsorted_tasks"))[0].name === "Edited idea");
+          // Blur capture stays alive while leaving and immediately reopening the tab.
+          input(draft(), "Blur captured idea");
+          await until(() => useMainStore.getState().inboxDraft === "Blur captured idea");
+          const searchTab = document.querySelector('[aria-label="Search"]');
+          searchTab.focus(); searchTab.click();
+          await until(() => document.querySelector("#searchScreen"));
+          groupsTab().click();
+          await until(() => rows().length === initialRows + 3 && draft() && !draft().readOnly && !draft().value,
+            "A capture blurred during tab navigation was lost or duplicated.");
+          assert((await invoke("get_unsorted_tasks")).filter(item => item.name === "Blur captured idea").length === 1,
+            "Blur capture must persist exactly once.");
+          // Moving focus inside a picker keeps the editor open; leaving and reopening
+          // immediately must await an existing row's slow blur-save before loading it.
+          rows()[0].querySelector('[title="Move to parent"]').click();
+          await until(() => document.querySelector('[aria-label="Search parent tasks"]'));
+          const edited = rows()[0].querySelector("textarea");
+          edited.focus(); input(edited, "Focus-safe idea");
+          await until(() => edited.value === "Focus-safe idea");
+          document.querySelector('[aria-label="Search parent tasks"]').focus();
+          searchTab.focus(); searchTab.click();
+          await until(() => document.querySelector("#searchScreen")); groupsTab().click();
+          await until(() => rows().length === initialRows + 3 && draft() && !draft().readOnly);
+          assert(rows()[0].querySelector("textarea").value === "Focus-safe idea", "Reopening during a blur-save loaded a stale title.");
+          assert((await invoke("get_unsorted_tasks"))[0].name === "Focus-safe idea", "Moving focus within the parent picker lost the edit.");
+          rows().at(-1).querySelector(".isDanger").click();
+          await until(() => rows().length === initialRows + 2);
+          assert(!(await invoke("get_unsorted_tasks")).some(item => item.name === "Blur captured idea"), "Deleted inbox entry remained persisted.");
+          // Filing saves the latest inline edit and finds a nested parent by search.
+          input(rows()[1].querySelector("textarea"), "Filed idea");
+          await until(() => rows()[1].querySelector("textarea").value === "Filed idea");
+          rows()[1].querySelector('[title="Move to parent"]').click();
+          await until(() => document.querySelector('[aria-label="Search parent tasks"]'));
+          input(document.querySelector('[aria-label="Search parent tasks"]'), "Existing");
+          const parent = await until(() => [...document.querySelectorAll(".parentOptions button")].find(button => button.textContent === "Existing parent"));
+          parent.click();
+          await until(() => rows().length === initialRows + 1);
+          const filed = await invoke("get_tasks_by_parent_id", { parentId: 2 });
+          assert(filed.length === 1 && filed[0].name === "Filed idea", "Filing lost the name or destination.");
+          assert((await invoke("get_unsorted_tasks")).every(item => item.name !== "Filed idea"), "Filed entry remained unsorted.");
+          // Actual column clicks select an active parent while preserving this screen
+          // and its open picker, including when navigating to a nested task.
+          input(rows()[0].querySelector("textarea"), "Selected parent idea");
+          await until(() => rows()[0].querySelector("textarea").value === "Selected parent idea");
+          rows()[0].querySelector('[title="Move to parent"]').click();
+          const picker = await until(() => document.querySelector(".inboxParentPicker"));
+          const editor = document.querySelector(".unsortedEditor");
+          const screen = document.querySelector("#groupsScreen");
+          const rootTask = await until(() => document.querySelector('.columnTask[data-task-id="1"]'));
+          rootTask.focus(); rootTask.click();
+          await until(() => useMainStore.getState().activeTask?.id === 1
+            && document.querySelector(".inboxActiveParentName")?.textContent === "Projects");
+          assert(useMainStore.getState().sidebarTabState === "groups", "Column selection switched away from the inbox.");
+          assert(document.querySelector("#groupsScreen") === screen && document.querySelector(".unsortedEditor") === editor
+            && document.querySelector(".inboxParentPicker") === picker, "Column selection remounted the inbox or closed its picker.");
+          const nestedTask = await until(() => document.querySelector('.columnTask[data-task-id="2"]'));
+          nestedTask.focus(); nestedTask.click();
+          await until(() => useMainStore.getState().activeTask?.id === 2
+            && document.querySelector(".inboxActiveParentName")?.textContent === "Existing parent");
+          assert(document.querySelector(".inboxParentPicker") === picker, "Nested column navigation closed the parent picker.");
+          assert(!document.querySelector(".inboxActiveParent").disabled, "The active-parent filing action stayed disabled.");
+          document.querySelector(".inboxActiveParent").click();
+          await until(() => rows().length === initialRows);
+          const children = await invoke("get_tasks_by_parent_id", { parentId: 2 });
+          assert(children.length === 2 && children.some(task => task.name === "Selected parent idea"), "Filing under the selected column task used the wrong destination.");
+          // Create a group here, persist collapse, and add tasks only in task details.
+          if (params.has("empty")) {
+            await createGroup("Focus");
+            const focus = (await invoke("get_task_groups")).find(group => group.name === "Focus");
+            await invoke("set_task_group_membership", { taskId: 2, groupId: focus.id, isMember: true });
+            groupsTab().click();
+            document.querySelector('[aria-label="Search"]').click();
+            await until(() => document.querySelector("#searchScreen")); groupsTab().click();
+          }
+          await createGroup("Later");
+          await until(() => document.querySelectorAll(".taskGroup").length === 2);
+          assert(!document.querySelector(".taskGroupsBlock").textContent.includes("Add tasks from their task details."), "The removed empty-group hint returned.");
+          await until(() => !groupSection("Focus").querySelector(".taskGroupToggle").disabled);
+          groupSection("Focus").querySelector(".taskGroupToggle").click();
+          await until(async () => (await invoke("get_task_groups")).find(group => group.name === "Focus").isCollapsed);
+          document.querySelector('[aria-label="Search"]').click();
+          await until(() => document.querySelector("#searchScreen")); groupsTab().click();
+          await until(() => groupSection("Focus")?.querySelector(".taskGroupToggle").getAttribute("aria-expanded") === "false");
+          groupSection("Focus").querySelector(".taskGroupToggle").click();
+          await until(() => groupSection("Focus")?.querySelector(".taskGroupToggle").getAttribute("aria-expanded") === "true"
+            && !groupSection("Focus").querySelector(".taskGroupToggle").disabled);
+          groupSection("Focus").querySelector(".groupTaskLink").click();
+          const membershipToggle = await until(() => document.querySelector(".taskGroupMembershipToggle"));
+          assert(membershipToggle.getAttribute("aria-expanded") === "false"
+            && document.querySelector(".taskGroupMembershipContent").hidden, "Task-screen groups should start collapsed.");
+          assert(membershipToggle.getAttribute("aria-controls") === document.querySelector(".taskGroupMembershipContent").id,
+            "Membership toggle does not control its content.");
+          membershipToggle.click();
+          await until(() => document.querySelectorAll(".taskGroupChoice").length === 2);
+          assert(!document.querySelector(".taskGroupMembershipContent").hidden, "Expanding task groups did not expose memberships.");
+          membershipToggle.click();
+          await until(() => membershipToggle.getAttribute("aria-expanded") === "false");
+          assert(document.querySelector(".taskGroupMembershipContent").hidden, "Collapsing task groups left the membership list visible.");
+          membershipToggle.click();
+          await until(() => membershipToggle.getAttribute("aria-expanded") === "true");
+          assert(useMainStore.getState().activeTask.id === 2, "Grouped task did not open task details.");
+          assert(useMainStore.getState().activePath.join(",") === ",1,2", "Grouped task did not reveal its ancestry.");
+          const choices = [...document.querySelectorAll(".taskGroupChoice input")];
+          assert(choices[0].checked, "Existing membership did not load.");
+          choices[1].click();
+          await until(() => choices[1].checked && !choices[1].disabled);
+          choices[0].click();
+          await until(() => !choices[0].checked && !choices[0].disabled);
+          groupsTab().click();
+          await until(() => document.querySelectorAll(".taskGroup").length === 2);
+          assert(groupSection("Focus").querySelectorAll(".groupTaskLink").length === 0, "Removed membership remained visible.");
+          assert(groupSection("Later").querySelector(".groupTaskLink").textContent === "Existing parent", "New membership did not appear.");
+          assert((await invoke("get_task", { id: 2 })).parentId === 1, "Membership changed the task's parent.");
+          // Deleting a populated group removes only its membership, preserving the
+          // original task hierarchy and both tasks filed from the inbox above.
+          const deletedGroup = (await invoke("get_task_groups")).find(group => group.name === "Later");
+          const taskBeforeDeletion = await invoke("get_task", { id: 2 });
+          const childrenBeforeDeletion = await invoke("get_tasks_by_parent_id", { parentId: 2 });
+          const deleteGroup = await until(() => {
+            const button = groupSection("Later")?.querySelector(".taskGroupDelete");
+            return button && !button.disabled ? button : null;
+          });
+          assert(deleteGroup.getAttribute("aria-label") === "Delete group: Later", "The group delete action needs an accessible name.");
+          deleteGroup.click();
+          await until(async () => !(await invoke("get_task_groups")).some(group => group.id === deletedGroup.id),
+            "Deleted group remained in persistent storage.");
+          await until(() => !groupSection("Later") && document.querySelectorAll(".taskGroup").length === 1);
+          const taskAfterDeletion = await invoke("get_task", { id: 2 });
+          assert(taskAfterDeletion.name === taskBeforeDeletion.name && taskAfterDeletion.parentId === taskBeforeDeletion.parentId,
+            "Deleting a populated group deleted, renamed, or moved its task.");
+          assert(JSON.stringify(await invoke("get_tasks_by_parent_id", { parentId: 2 })) === JSON.stringify(childrenBeforeDeletion),
+            "Deleting a group changed the filed child tasks.");
+          assert(!(await invoke("get_task_group_ids", { taskId: 2 })).includes(deletedGroup.id),
+            "Deleting a group left its task membership behind.");
+          document.querySelector('[aria-label="Active task"]').click();
+          const remainingMembershipToggle = await until(() => document.querySelector(".taskGroupMembershipToggle"));
+          remainingMembershipToggle.click();
+          await until(() => document.querySelectorAll(".taskGroupChoice").length === 1);
+          assert(![...document.querySelectorAll(".taskGroupChoice")].some(choice => choice.textContent === "Later"),
+            "The deleted group remained available in task details.");
+          groupsTab().click();
+          await until(() => document.querySelectorAll(".taskGroup").length === 1);
+          assert(!groupSection("Later"), "The deleted group returned after reopening the tab.");
+          result.dataset.status = "passed";
+          result.textContent = "Passed: full-width growing inbox, Enter/blur capture, save recovery, searched/active parents, stable navigation, group collapse/membership, and deletion preserving tasks.";
+        } catch (error) {
+          result.dataset.status = "failed";
+          result.textContent = "Failed: " + error;
+        }
+      }
+    </script>
+  </body>
+</html>

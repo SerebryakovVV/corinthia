@@ -42,6 +42,7 @@ export default function SearchScreen() {
         <Search size={16} strokeWidth={1.5} aria-hidden="true" />
         <input
           type="search"
+          autoFocus
           aria-label="Search tasks"
           placeholder="Search tasks..."
           value={query}

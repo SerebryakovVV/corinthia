@@ -18,18 +18,15 @@ type ColumnTaskType = {
 export default function ColumnTask({task, columnIndex, onDragStart, onSelect, onContextMenu, isMultiSelected, isDragging, isDragHover}: ColumnTaskType) {
   const { id, name, isDone, hasChildren } = task
   const activePath = useMainStore(state => state.activePath)
-  const setActivePath = useMainStore(state => state.setActivePath)
-  const setActiveTask = useMainStore(state => state.setActiveTask)
-  const setIsAdding = useMainStore(state => state.setIsAdding)
-  const setSidebarTabState = useMainStore(state => state.setSidebarTabState)
   
   const handleSelect = async () => {
     try {
       beginTaskNavigation()
-      setActiveTask(task);
-      setActivePath([...activePath.slice(0, columnIndex+1), id]);
-      setIsAdding(false)
-      setSidebarTabState("active_task");
+      const state = useMainStore.getState()
+      state.setActiveTask(task);
+      state.setActivePath([...state.activePath.slice(0, columnIndex+1), id]);
+      state.setIsAdding(false)
+      state.setSidebarTabState(state.sidebarTabState === "groups" ? "groups" : "active_task");
     } catch(e) {
       console.log(e);
     }

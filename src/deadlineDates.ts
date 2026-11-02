@@ -1,6 +1,6 @@
 import type { Task } from "./store"
 
-export type DeadlineGroup = "today" | "upcoming" | "rest"
+export type DeadlineGroup = "overdue" | "today" | "upcoming" | "rest"
 
 function localDay(timestamp: number): number {
   const date = new Date(timestamp * 1000)
@@ -18,13 +18,14 @@ function addDays(timestamp: number, days: number): number {
 export function deadlineGroup(deadline: number, today: number): DeadlineGroup {
   const day = localDay(deadline)
   const currentDay = localDay(today)
+  if (day < currentDay) return "overdue"
   if (day === currentDay) return "today"
   if (day > currentDay && day <= addDays(currentDay, 7)) return "upcoming"
   return "rest"
 }
 
 export function groupDeadlineTasks(tasks: readonly Task[], today: number): Record<DeadlineGroup, Task[]> {
-  const groups: Record<DeadlineGroup, Task[]> = { today: [], upcoming: [], rest: [] }
+  const groups: Record<DeadlineGroup, Task[]> = { overdue: [], today: [], upcoming: [], rest: [] }
   for (const task of tasks) {
     if (task.deadline === null || !Number.isFinite(task.deadline)
       || !Number.isFinite(new Date(task.deadline * 1000).getTime())) continue
