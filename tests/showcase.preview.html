@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Corinthia — demo workspace</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module">
+      // Real app components, fictional in-memory data. Reload resets every edit.
+      // Views: columns (default), mindmap, repeating, history, calendar, deadlines, groups, books.
+      // This entry point never imports the native backend or opens any database.
+      import { mountTaskPreviewFixture } from "./taskPreviewFixture.js";
+      import { createShowcaseData } from "./showcaseData.js";
+
+      const view = new URLSearchParams(location.search).get("view") ?? "columns";
+      const data = createShowcaseData();
+      await mountTaskPreviewFixture({ ...data, initialState: {
+        activeTask: structuredClone(data.tasks.find(task => task.id === 20)),
+        activePath: [null, 1, 10, 20],
+        sidebarTabState: ["repeating", "history"].includes(view) ? "repeating_tasks"
+          : ["groups", "books", "deadlines"].includes(view) ? view : "active_task",
+        repeatingHistoryId: view === "history" ? 1 : null,
+        mindmapRootId: view === "mindmap" ? 10 : null,
+        isCalendarOpen: view === "calendar"
+      } });
+
+      // Keep bookmark support local to this showcase; the shared fixtures stay unchanged.
+      const invoke = window.__TAURI_INTERNALS__.invoke;
+      const paths = structuredClone(data.paths);
+      window.__TAURI_INTERNALS__.invoke = async (command, args = {}) => {
+        if (command === "get_paths") return structuredClone(paths);
+        if (command === "add_path") {
+          paths.push({ id: Math.max(0, ...paths.map(path => path.id)) + 1,
+            value: args.value.trim().split(/\s+/).filter(Boolean).map(Number) });
+          return 1;
+        }
+        if (command === "delete_path") {
+          const index = paths.findIndex(path => path.id === args.pathId);
+          if (index !== -1) paths.splice(index, 1);
+          return 1;
+        }
+        return invoke(command, args);
+      };
+    </script>
+  </body>
+</html>

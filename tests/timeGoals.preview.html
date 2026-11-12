@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+  <head><meta charset="UTF-8" /><meta name="viewport" content="width=device-width, initial-scale=1.0" /><title>Repeating time goals UI fixture</title></head>
+  <body>
+    <div id="root"></div>
+    <script type="module">
+      import { mountTaskPreviewFixture } from "./taskPreviewFixture.js";
+      import { addCalendarDays, localDay, mondayOfWeek } from "../src/repeatingTaskDates.ts";
+      const today = localDay(Date.now() / 1000);
+      const monday = mondayOfWeek(today);
+      const base = { days: [], monthDays: [1], target: 3, interval: 1, timesPerDay: 1 };
+      await mountTaskPreviewFixture({ schedules: [
+        { id: 1, taskId: 1, name: "Movement & mobility", startDate: addCalendarDays(monday, -28), days: 57,
+          schedule: { ...base, frequency: "weekdays", days: [5, 7], durationMinutes: 40 }, completedDates: [],
+          timeEntries: [{ date: addCalendarDays(monday, -3), minutes: 40 }] },
+        { id: 2, taskId: 2, name: "Make time to read", startDate: addCalendarDays(monday, -28), days: 1234567,
+          schedule: { ...base, frequency: "weekly", durationMinutes: 360 }, completedDates: [],
+          timeEntries: [{ date: today, minutes: 150 }] }
+      ] });
+    </script>
+  </body>
+</html>

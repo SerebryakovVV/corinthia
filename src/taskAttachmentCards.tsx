@@ -241,7 +241,7 @@ export function TaskScheduleCard({ schedule, onChanged, onRemoved, embedded = fa
       {!isEditing && pending && <p className="repeatingEditNote">
         From {new Date(pending.from * 1000).toLocaleDateString(undefined, { day: "numeric", month: "short" })}: {repeatingScheduleLabel(pending.schedule)}
       </p>}
-      {embedded && <RepeatingTaskHistory task={schedule} today={today} onChanged={onChanged}
+      {(embedded || (scheduleForDate(schedule, today) ?? taskSchedule(schedule)).durationMinutes !== undefined) && <RepeatingTaskHistory task={schedule} today={today} onChanged={onChanged}
         disabled={isEditing || isSaving} onSavingChange={setIsHistorySaving} />}
       {!isEditing && <button className="taskButton attachmentHistoryButton" type="button"
         disabled={isSaving || isHistorySaving} onClick={() => openRepeatingHistory(schedule.id)}>History</button>}

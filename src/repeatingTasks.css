@@ -37,3 +37,26 @@
 .repeatHistoryFooter { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; justify-content: space-between; margin-top: 24px; padding-top: 15px; border-top: 1px solid var(--border); }
 .repeatHistoryFooter > span { color: #8290a2; font-size: 11px; }
 .repeatNavigation:focus-visible, .repeatBack:focus-visible, .repeatMonthDay:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.repeatingDayCircle.isSelected { outline: 2px solid var(--accent); outline-offset: 3px; }
+.repeatTimeDot { display: block; width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
+.repeatTimeProgress { margin-top: 16px; }
+.repeatTimeProgressLabel { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 3px 8px; margin-bottom: 7px; color: #748197; font-size: 11px; font-variant-numeric: tabular-nums; }
+.repeatTimeProgressLabel > span:last-child { color: var(--accent); font-weight: 500; }
+.repeatTimeTarget { color: #8290a2; font-weight: 400; }
+.repeatTimeProgress progress { display: block; width: 100%; height: 6px; overflow: hidden; border: 0; border-radius: 99px; background: #e6ebf2; appearance: none; }
+.repeatTimeProgress progress::-webkit-progress-bar { border-radius: 99px; background: #e6ebf2; }
+.repeatTimeProgress progress::-webkit-progress-value { border-radius: 99px; background: #7b9dc4; }
+.repeatTimeProgress progress::-moz-progress-bar { border-radius: 99px; background: #7b9dc4; }
+.repeatTimeProgress.isComplete .repeatTimeProgressLabel > span { color: #608b76; }
+.repeatTimeProgress.isComplete progress::-webkit-progress-value { background: #6b9b85; }
+.repeatTimeProgress.isComplete progress::-moz-progress-bar { background: #6b9b85; }
+.repeatTimeEditor { margin-top: 14px; text-align: left; }
+.repeatTimeEditorHeading { margin: 0 0 8px; color: #748197; font-size: 11px; }
+.repeatTimeInputs { display: flex; align-items: flex-end; gap: 8px; }
+.repeatTimeInputs label { display: flex; flex: 1; flex-direction: column; gap: 4px; min-width: 0; }
+.repeatTimeInputs label > span { color: #8290a2; font-size: 10px; }
+.repeatTimeInputs input { box-sizing: border-box; width: 100%; min-width: 0; height: 30px; padding: 4px 7px; border: 1px solid var(--border); border-radius: 5px; background: var(--surface); color: inherit; font-size: 12px; font-variant-numeric: tabular-nums; }
+.repeatTimeInputs input:focus { outline: none; border-color: var(--field-focus-border); box-shadow: var(--field-focus-shadow); }
+.repeatTimeInputs .taskButton { flex-shrink: 0; min-height: 30px; }
+.repeatTimeHint { margin: 5px 0 0; color: #8290a2; font-size: 10px; }
+.repeatTimeInputs input:disabled { opacity: .6; }

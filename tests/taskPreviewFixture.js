@@ -1,5 +1,5 @@
 // Local UI fixture: no calls to Tauri or the user's database.
-import { addCalendarDays, completionCount, isScheduled, localDay, mondayOfWeek, scheduleForDate, taskSchedule } from "../src/repeatingTaskDates.ts";
+import { addCalendarDays, completionCount, isScheduled, localDay, mondayOfWeek, scheduleForDate, taskSchedule, timeMinutes } from "../src/repeatingTaskDates.ts";
 import { useMainStore } from "../src/store.ts";
 export async function mountTaskPreviewFixture(seed = {}) {
   const today = localDay(Date.now() / 1000);
@@ -328,6 +328,20 @@ export async function mountTaskPreviewFixture(seed = {}) {
         if (args.count >= target) task.completedDates.push(date);
         task.completionCounts = (task.completionCounts ?? []).filter(value => localDay(value.date) !== date);
         if (args.count > 0) task.completionCounts.push({ date, count: args.count });
+        return;
+      }
+      if (command === "set_repeating_task_minutes") {
+        if (params.has("slowSave")) await new Promise(resolve => setTimeout(resolve, 600));
+        if (failCompletion) { failCompletion = false; throw new Error("Test time entry could not be saved."); }
+        const task = findSchedule(args.repeatingTaskId);
+        const date = localDay(args.date);
+        const schedule = scheduleForDate(task, date);
+        if (!Number.isInteger(args.minutes) || args.minutes < 0 || args.minutes > 1440) throw new Error("Enter a total between 0 and 24 hours.");
+        if (date > today || (args.minutes > timeMinutes(task, date) && (!schedule?.durationMinutes || !isScheduled(task, date)))) throw new Error("This task is not scheduled for that date.");
+        task.timeEntries = (task.timeEntries ?? []).filter(entry => localDay(entry.date) !== date);
+        if (args.minutes > 0) task.timeEntries.push({ date, minutes: args.minutes });
+        task.completedDates = task.completedDates.filter(value => localDay(value) !== date);
+        if (schedule?.durationMinutes && !["weekly", "monthly"].includes(schedule.frequency) && args.minutes >= schedule.durationMinutes) task.completedDates.push(date);
         return;
       }
       if (command === "delete_repeating_task") {

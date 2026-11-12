@@ -22,6 +22,8 @@ pub struct RepeatSchedule {
     pub target: i64,
     pub interval: i64,
     pub times_per_day: i64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub duration_minutes: Option<i64>,
 }
 
 impl Default for RepeatSchedule {
@@ -33,6 +35,7 @@ impl Default for RepeatSchedule {
             target: 3,
             interval: 1,
             times_per_day: 1,
+            duration_minutes: None,
         }
     }
 }
@@ -52,6 +55,16 @@ impl RepeatSchedule {
     }
 
     fn validate(&self) -> Result<(), String> {
+        if let Some(minutes) = self.duration_minutes {
+            let maximum = match self.frequency {
+                RepeatFrequency::Weekly => 7 * 1440,
+                RepeatFrequency::Monthly => 31 * 1440,
+                _ => 1440,
+            };
+            if !(1..=maximum).contains(&minutes) {
+                return Err(format!("Time goal must be between 1 and {maximum} minutes"));
+            }
+        }
         if !(1..=365).contains(&self.interval) {
             return Err("Repeat interval must be between 1 and 365".into());
         }
@@ -111,6 +124,13 @@ pub struct CompletionCount {
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct TimeEntry {
+    pub date: i64,
+    pub minutes: i64,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct RepeatingTask {
     pub id: i64,
     pub name: String,
@@ -121,6 +141,7 @@ pub struct RepeatingTask {
     pub schedule: RepeatSchedule,
     pub schedule_versions: Vec<ScheduleVersion>,
     pub completion_counts: Vec<CompletionCount>,
+    pub time_entries: Vec<TimeEntry>,
 }
 
 #[derive(Deserialize)]
@@ -154,6 +175,12 @@ pub fn migrate_repeating_tasks(connection: &Connection) -> Result<(), String> {
              repeating_task_id INTEGER NOT NULL REFERENCES repeating_tasks(id) ON DELETE CASCADE,
              date INTEGER NOT NULL,
              count INTEGER NOT NULL CHECK (count BETWEEN 1 AND 100),
+             PRIMARY KEY (repeating_task_id, date)
+         );
+         CREATE TABLE IF NOT EXISTS repeating_task_time_entries (
+             repeating_task_id INTEGER NOT NULL REFERENCES repeating_tasks(id) ON DELETE CASCADE,
+             date INTEGER NOT NULL,
+             minutes INTEGER NOT NULL CHECK (minutes BETWEEN 1 AND 1440),
              PRIMARY KEY (repeating_task_id, date)
          );",
     )
@@ -443,11 +470,45 @@ fn load_repeating_tasks(connection: &Connection) -> Result<Vec<RepeatingTask>, S
                 .rev()
                 .find(|version| version.from <= count.date)
             {
-                if count.count >= version.schedule.times_per_day {
+                if version.schedule.duration_minutes.is_none()
+                    && count.count >= version.schedule.times_per_day
+                {
                     completed_dates.push(count.date);
                 }
             }
         }
+        let mut time_statement = connection.prepare(
+            "select date, minutes from repeating_task_time_entries where repeating_task_id = ?1 order by date"
+        ).map_err(|e| e.to_string())?;
+        let time_entries = time_statement
+            .query_map([id], |row| {
+                Ok(TimeEntry {
+                    date: row.get(0)?,
+                    minutes: row.get(1)?,
+                })
+            })
+            .map_err(|e| e.to_string())?
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .map_err(|e| e.to_string())?;
+        for entry in &time_entries {
+            if let Some(version) = versions
+                .iter()
+                .rev()
+                .find(|version| version.from <= entry.date)
+            {
+                if !matches!(
+                    version.schedule.frequency,
+                    RepeatFrequency::Weekly | RepeatFrequency::Monthly
+                ) && version
+                    .schedule
+                    .duration_minutes
+                    .is_some_and(|target| entry.minutes >= target)
+                {
+                    completed_dates.push(entry.date);
+                }
+            }
+        }
+        completed_dates.sort_unstable();
         tasks.push(RepeatingTask {
             id,
             name: row.get(1).map_err(|e| e.to_string())?,
@@ -458,6 +519,7 @@ fn load_repeating_tasks(connection: &Connection) -> Result<Vec<RepeatingTask>, S
             schedule: versions.last().unwrap().schedule.clone(),
             schedule_versions: versions,
             completion_counts: counts,
+            time_entries,
         });
     }
     Ok(tasks)
@@ -585,6 +647,9 @@ fn set_count(
     }
     let versions = load_versions(connection, id, start, days)?;
     let version = versions.iter().rev().find(|version| version.from <= date);
+    if version.is_some_and(|version| version.schedule.duration_minutes.is_some()) {
+        return Err("Log time for this schedule instead of check-ins".into());
+    }
     let scheduled = match version {
         Some(version) => {
             date >= local_day(connection, start)?
@@ -637,6 +702,76 @@ fn set_count(
             params![id, date]).map_err(|e| e.to_string())?;
     }
     Ok(())
+}
+
+fn set_minutes(
+    connection: &Connection,
+    id: i64,
+    timestamp: i64,
+    minutes: i64,
+    now: i64,
+) -> Result<(), String> {
+    if !(0..=1440).contains(&minutes) {
+        return Err("Logged time must be between 0 and 1440 minutes per day".into());
+    }
+    let (start, days) = schedule_record(connection, id)?;
+    let date = local_day(connection, timestamp)?;
+    if date > local_day(connection, now)? {
+        return Err("Time cannot be logged for future dates".into());
+    }
+    let versions = load_versions(connection, id, start, days)?;
+    let version = versions.iter().rev().find(|version| version.from <= date);
+    let scheduled = match version {
+        Some(version) => {
+            version.schedule.duration_minutes.is_some()
+                && date >= local_day(connection, start)?
+                && includes(connection, &version.schedule, version.from, date)?
+        }
+        None => false,
+    };
+    if !scheduled {
+        let existing: i64 = connection.query_row(
+            "select minutes from repeating_task_time_entries where repeating_task_id = ?1 and date = ?2",
+            params![id, date], |row| row.get(0),
+        ).optional().map_err(|e| e.to_string())?.unwrap_or(0);
+        // A pending revision can leave entries on dates which are no longer scheduled.
+        // Preserve those entries while allowing their total to be reduced or cleared.
+        if existing == 0 || minutes > existing {
+            return Err("This task has no time goal scheduled for that date".into());
+        }
+    }
+    if minutes == 0 {
+        connection.execute(
+            "delete from repeating_task_time_entries where repeating_task_id = ?1 and date = ?2",
+            params![id, date],
+        ).map_err(|e| e.to_string())?;
+    } else {
+        connection.execute(
+            "insert into repeating_task_time_entries (repeating_task_id, date, minutes) values (?1, ?2, ?3)
+             on conflict(repeating_task_id, date) do update set minutes = excluded.minutes",
+            params![id, date, minutes],
+        ).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn set_repeating_task_minutes(
+    db: tauri::State<DbConnection>,
+    repeating_task_id: i64,
+    date: i64,
+    minutes: i64,
+) -> Result<(), String> {
+    let mut connection = db.0.lock().map_err(|e| e.to_string())?;
+    let tx = connection.transaction().map_err(|e| e.to_string())?;
+    set_minutes(
+        &tx,
+        repeating_task_id,
+        date,
+        minutes,
+        current_timestamp(&tx)?,
+    )?;
+    tx.commit().map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -1302,6 +1437,7 @@ mod tests {
         for table in [
             "repeating_task_schedule_versions",
             "repeating_task_completion_counts",
+            "repeating_task_time_entries",
         ] {
             assert_eq!(
                 connection
@@ -1409,5 +1545,189 @@ mod tests {
                 .unwrap());
             }
         }
+    }
+
+    #[test]
+    fn time_goals_persist_daily_totals_without_creating_check_ins() {
+        let connection = database();
+        let mut repeating = schedule(&connection, "Exercise", 57);
+        repeating.schedule = Some(RepeatSchedule {
+            frequency: RepeatFrequency::Weekdays,
+            days: vec![5, 7],
+            duration_minutes: Some(40),
+            ..RepeatSchedule::default()
+        });
+        let id = insert_repeating_task(&connection, 1, &repeating).unwrap();
+        let friday = date(&connection, "2026-10-09");
+        let sunday = date(&connection, "2026-10-11");
+        let saturday = date(&connection, "2026-10-10");
+        set_minutes(&connection, id, friday + 3600, 25, sunday).unwrap();
+        set_minutes(&connection, id, friday, 25, sunday).unwrap();
+        migrate_repeating_tasks(&connection).unwrap();
+        let tasks = load_repeating_tasks(&connection).unwrap();
+        assert_eq!(tasks[0].time_entries.len(), 1);
+        assert_eq!(tasks[0].time_entries[0].date, friday);
+        assert_eq!(tasks[0].time_entries[0].minutes, 25);
+        assert!(tasks[0].completed_dates.is_empty());
+        assert!(tasks[0].completion_counts.is_empty());
+        assert!(set_minutes(&connection, id, saturday, 10, sunday).is_err());
+        assert!(set_minutes(&connection, id, sunday, 10, friday).is_err());
+        assert!(set_count(&connection, id, friday, 1, sunday).is_err());
+        assert!(set_completion(&connection, id, friday, true, sunday).is_err());
+        for invalid in [-1, 1441] {
+            assert!(set_minutes(&connection, id, friday, invalid, sunday).is_err());
+        }
+        set_minutes(&connection, id, friday, 45, sunday).unwrap();
+        assert_eq!(
+            load_repeating_tasks(&connection).unwrap()[0].completed_dates,
+            vec![friday]
+        );
+        set_minutes(&connection, id, sunday, 40, sunday).unwrap();
+        assert_eq!(
+            load_repeating_tasks(&connection).unwrap()[0].completed_dates,
+            vec![friday, sunday]
+        );
+        set_minutes(&connection, id, friday, 0, sunday).unwrap();
+        migrate_repeating_tasks(&connection).unwrap();
+        assert_eq!(
+            load_repeating_tasks(&connection).unwrap()[0]
+                .time_entries
+                .len(),
+            1
+        );
+        assert_eq!(
+            connection
+                .query_row("select count(*) from repeating_tasks_history", [], |row| {
+                    row.get::<_, i64>(0)
+                })
+                .unwrap(),
+            0
+        );
+        remove_schedule(&connection, id).unwrap();
+        assert_eq!(
+            connection
+                .query_row(
+                    "select count(*) from repeating_task_time_entries",
+                    [],
+                    |row| row.get::<_, i64>(0)
+                )
+                .unwrap(),
+            0
+        );
+    }
+
+    #[test]
+    fn period_time_goals_keep_each_days_time_and_do_not_count_check_ins() {
+        let connection = database();
+        let mut repeating = schedule(&connection, "Study", 1234567);
+        repeating.schedule = Some(RepeatSchedule {
+            frequency: RepeatFrequency::Weekly,
+            duration_minutes: Some(360),
+            ..RepeatSchedule::default()
+        });
+        let id = insert_repeating_task(&connection, 1, &repeating).unwrap();
+        let start = date(&connection, "2026-10-07");
+        let next = date(&connection, "2026-10-08");
+        set_minutes(&connection, id, start, 120, next).unwrap();
+        set_minutes(&connection, id, next, 240, next).unwrap();
+        // Imported check-in rows on a time goal must not mark dates complete.
+        connection.execute("insert into repeating_task_completion_counts (repeating_task_id, date, count) values (?1, ?2, 1)", params![id, start]).unwrap();
+        let tasks = load_repeating_tasks(&connection).unwrap();
+        assert_eq!(
+            tasks[0]
+                .time_entries
+                .iter()
+                .map(|entry| entry.minutes)
+                .sum::<i64>(),
+            360
+        );
+        assert!(tasks[0].completed_dates.is_empty());
+    }
+
+    #[test]
+    fn changing_goal_kind_preserves_previous_check_ins_and_time_entries() {
+        let connection = database();
+        let repeating = schedule(&connection, "Exercise", 1234567);
+        let id = insert_repeating_task(&connection, 1, &repeating).unwrap();
+        let start = date(&connection, "2026-10-07");
+        let next = date(&connection, "2026-10-08");
+        let third = date(&connection, "2026-10-09");
+        set_count(&connection, id, start, 1, start).unwrap();
+        let timed = RepeatSchedule {
+            duration_minutes: Some(40),
+            ..RepeatSchedule::default()
+        };
+        update_schedule(&connection, id, &timed, start).unwrap();
+        assert!(set_minutes(&connection, id, start, 10, next).is_err());
+        set_minutes(&connection, id, next, 40, next).unwrap();
+        update_schedule(&connection, id, &RepeatSchedule::default(), next).unwrap();
+        set_count(&connection, id, third, 1, third).unwrap();
+        assert!(set_minutes(&connection, id, third, 10, third).is_err());
+        let tasks = load_repeating_tasks(&connection).unwrap();
+        assert_eq!(tasks[0].completed_dates, vec![start, next, third]);
+        assert_eq!(tasks[0].completion_counts.len(), 2);
+        assert_eq!(tasks[0].time_entries.len(), 1);
+        assert_eq!(tasks[0].time_entries[0].minutes, 40);
+        // Old days still use their own goal kind when correcting history.
+        set_minutes(&connection, id, next, 20, third).unwrap();
+        set_count(&connection, id, start, 0, third).unwrap();
+        assert_eq!(
+            load_repeating_tasks(&connection).unwrap()[0].completed_dates,
+            vec![third]
+        );
+    }
+
+    #[test]
+    fn time_goal_validation_and_wire_format_are_backward_compatible() {
+        let old: RepeatSchedule = serde_json::from_str(r#"{"frequency":"daily"}"#).unwrap();
+        assert_eq!(old.duration_minutes, None);
+        assert!(serde_json::to_value(&old)
+            .unwrap()
+            .get("durationMinutes")
+            .is_none());
+        for (frequency, maximum) in [
+            (RepeatFrequency::Daily, 1440),
+            (RepeatFrequency::Weekly, 10080),
+            (RepeatFrequency::Monthly, 44640),
+        ] {
+            let valid = RepeatSchedule {
+                frequency,
+                duration_minutes: Some(maximum),
+                ..RepeatSchedule::default()
+            };
+            valid.validate().unwrap();
+            assert_eq!(
+                serde_json::to_value(&valid).unwrap()["durationMinutes"],
+                maximum
+            );
+            let decoded: RepeatSchedule =
+                serde_json::from_value(serde_json::to_value(&valid).unwrap()).unwrap();
+            assert_eq!(decoded, valid);
+            for minutes in [-1, 0, maximum + 1] {
+                assert!(RepeatSchedule {
+                    duration_minutes: Some(minutes),
+                    ..valid.clone()
+                }
+                .validate()
+                .is_err());
+            }
+        }
+        assert!(serde_json::from_str::<RepeatSchedule>(r#"{"durationMinutes":1.5}"#).is_err());
+    }
+
+    #[test]
+    fn obsolete_time_entries_can_only_be_reduced() {
+        let connection = database();
+        let repeating = schedule(&connection, "Exercise", 1234567);
+        let id = insert_repeating_task(&connection, 1, &repeating).unwrap();
+        let start = date(&connection, "2026-10-07");
+        connection.execute("insert into repeating_task_time_entries (repeating_task_id, date, minutes) values (?1, ?2, 45)", params![id, start]).unwrap();
+        assert!(set_minutes(&connection, id, start, 50, start).is_err());
+        set_minutes(&connection, id, start, 30, start).unwrap();
+        set_minutes(&connection, id, start, 0, start).unwrap();
+        assert!(set_minutes(&connection, id, start, 30, start).is_err());
+        assert!(load_repeating_tasks(&connection).unwrap()[0]
+            .time_entries
+            .is_empty());
     }
 }

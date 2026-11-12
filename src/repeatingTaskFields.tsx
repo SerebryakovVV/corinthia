@@ -14,6 +14,9 @@ export default function RepeatingTaskFields({ draft, onChange, disabled = false,
   const weekly = draft.frequency === "weekdays" || draft.frequency === "weekly"
   const monthly = draft.frequency === "month_dates" || draft.frequency === "monthly"
   const quota = draft.frequency === "weekly" || draft.frequency === "monthly"
+  const timeGoal = draft.goalType === "time"
+  const period = draft.frequency === "weekly" ? "week" : draft.frequency === "monthly" ? "month" : "day"
+  const maximumMinutes = period === "week" ? 10080 : period === "month" ? 44640 : 1440
   return (
     <fieldset className={`taskFields repeatingFields${hideName && hideStartDate ? " isInline" : ""}`} disabled={disabled}>
       <legend className={hideName && hideStartDate ? "visuallyHidden" : undefined}>Repeating schedule</legend>
@@ -22,6 +25,13 @@ export default function RepeatingTaskFields({ draft, onChange, disabled = false,
         <input id={`${id}-name`} type="text" required value={draft.name}
           onChange={e => onChange({ ...draft, name: e.target.value })} />
       </>}
+      <span id={`${id}-goal-type`}>Measure progress</span>
+      <div className="repeatingGoalType" role="group" aria-labelledby={`${id}-goal-type`}>
+        <button type="button" aria-pressed={!timeGoal}
+          onClick={() => onChange({ ...draft, goalType: "check_ins" })}>Check-ins</button>
+        <button type="button" aria-pressed={timeGoal}
+          onClick={() => onChange({ ...draft, goalType: "time" })}>Time spent</button>
+      </div>
       <label htmlFor={`${id}-frequency`}>Repeat</label>
       <select id={`${id}-frequency`} value={draft.frequency} onChange={e => onChange({
         ...draft,
@@ -31,9 +41,9 @@ export default function RepeatingTaskFields({ draft, onChange, disabled = false,
       })}>
         <option value="daily">Every day</option>
         <option value="weekdays">Selected weekdays</option>
-        <option value="weekly">Number of days a week</option>
+        <option value="weekly">{timeGoal ? "Per week" : "Number of days a week"}</option>
         <option value="month_dates">Selected dates each month</option>
-        <option value="monthly">Number of days a month</option>
+        <option value="monthly">{timeGoal ? "Per month" : "Number of days a month"}</option>
         <option value="interval">Every X days</option>
       </select>
       {draft.frequency === "weekdays" && <>
@@ -55,23 +65,41 @@ export default function RepeatingTaskFields({ draft, onChange, disabled = false,
         </div>
         <p className="repeatingEditNote">Dates missing from a month are skipped. Last follows the end of each month.</p>
       </>}
-      {quota && <div className="repeatingNumberRow">
+      {quota && !timeGoal && <div className="repeatingNumberRow">
         <label htmlFor={`${id}-target`}>Days per {weekly ? "week" : "month"}</label>
         <input id={`${id}-target`} type="number" min={1} max={weekly ? 7 : 31} required
           value={draft.target || ""} onChange={e => onChange({ ...draft, target: Number(e.target.value) })} />
       </div>}
-      {quota && <p className="repeatingEditNote">Choose any days. A day counts after all its check-ins.</p>}
+      {quota && !timeGoal && <p className="repeatingEditNote">Choose any days. A day counts after all its check-ins.</p>}
       {(weekly || monthly || draft.frequency === "interval") && <div className="repeatingNumberRow">
         <label htmlFor={`${id}-interval`}>Every</label>
         <input id={`${id}-interval`} type="number" min={1} max={365} required
           value={draft.interval || ""} onChange={e => onChange({ ...draft, interval: Number(e.target.value) })} />
         <span>{weekly ? (draft.interval === 1 ? "week" : "weeks") : monthly ? (draft.interval === 1 ? "month" : "months") : (draft.interval === 1 ? "day" : "days")}</span>
       </div>}
-      <div className="repeatingNumberRow">
+      {timeGoal ? <>
+        <div className="repeatingNumberRow repeatingDurationRow">
+          <label htmlFor={`${id}-duration`}>Time per {period}</label>
+          <input id={`${id}-duration`} type="number" required
+            min={draft.durationUnit === "hours" ? 1 / 60 : 1}
+            max={maximumMinutes / (draft.durationUnit === "hours" ? 60 : 1)}
+            step={draft.durationUnit === "hours" ? "any" : 1}
+            value={draft.durationAmount || ""}
+            onChange={e => onChange({ ...draft, durationAmount: Number(e.target.value) })} />
+          <select aria-label="Time unit" value={draft.durationUnit}
+            onChange={e => onChange({ ...draft, durationUnit: e.target.value as RepeatingTaskDraft["durationUnit"] })}>
+            <option value="minutes">minutes</option>
+            <option value="hours">hours</option>
+          </select>
+        </div>
+        <p className="repeatingEditNote">{quota
+          ? `Log time on any day of the ${period}. It adds up toward one ${period === "week" ? "weekly" : "monthly"} goal.`
+          : "Log time toward a separate goal on each scheduled day."}</p>
+      </> : <div className="repeatingNumberRow">
         <label htmlFor={`${id}-times`}>Times per day</label>
         <input id={`${id}-times`} type="number" min={1} max={100} required
           value={draft.timesPerDay || ""} onChange={e => onChange({ ...draft, timesPerDay: Number(e.target.value) })} />
-      </div>
+      </div>}
       {!hideStartDate && <>
         <label htmlFor={`${id}-start`}>Starts on</label>
         <input id={`${id}-start`} type="date" required value={draft.startDate || dateInputValue(Date.now() / 1000)}

@@ -3,9 +3,10 @@ import { Check, ChevronLeft, ChevronRight } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import {
   addCalendarDays, canNavigateWeek, completionCount, formatWeekDate,
-  isScheduled, localDay, mondayOfWeek, periodProgress, RepeatingTask,
-  repeatingDayState, repeatingScheduleLabel, scheduleForDate, taskSchedule, weekdays
+  formatMinutes, isScheduled, localDay, mondayOfWeek, periodProgress, RepeatingTask,
+  repeatingDayState, repeatingScheduleLabel, scheduleForDate, taskSchedule, timeMinutes, weekdays
 } from "./repeatingTaskDates";
+import { RepeatingTimeEditor, RepeatingTimeProgress } from "./repeatingTimeProgress";
 import { monthDays, shiftMonth, startOfMonth } from "./deadlineDates";
 import { useMainStore } from "./store";
 import { useTaskSelection } from "./useTaskSelection";
@@ -105,7 +106,17 @@ function dayDescription(task: RepeatingTask, date: number, today: number) {
   const count = completionCount(task, date)
   const target = scheduleForDate(task, date)?.timesPerDay ?? 1
   const label = state === "active" ? "scheduled" : state === "inactive" ? "rest day" : state
+  if (scheduleForDate(task, date)?.durationMinutes) return `${dateLabel(date)}: ${label}, ${formatMinutes(timeMinutes(task, date))} logged`
   return `${dateLabel(date)}: ${label}${target > 1 || count > 0 ? `, ${count} of ${target} check-ins` : ""}`
+}
+
+function withMinutes(task: RepeatingTask, date: number, minutes: number): RepeatingTask {
+  const timeEntries = (task.timeEntries ?? []).filter(entry => localDay(entry.date) !== date)
+  if (minutes > 0) timeEntries.push({ date, minutes })
+  const schedule = scheduleForDate(task, date)
+  const completedDates = task.completedDates.filter(value => localDay(value) !== date)
+  if (schedule?.durationMinutes && schedule.frequency !== "weekly" && schedule.frequency !== "monthly" && minutes >= schedule.durationMinutes) completedDates.push(date)
+  return { ...task, timeEntries, completedDates }
 }
 
 function withCount(task: RepeatingTask, date: number, count: number): RepeatingTask {
@@ -127,15 +138,17 @@ function useCompletion(task: RepeatingTask, onChanged?: (task: RepeatingTask) =>
   useEffect(() => { setCurrent(task) }, [task])
   useEffect(() => { mounted.current = true; return () => { mounted.current = false } }, [])
   useTaskEditorActivity(isSaving)
-  const save = async (date: number, count: number) => {
+  const saveValue = async (date: number, value: number, time: boolean) => {
     if (saving.current) return
     saving.current = true
     setIsSaving(true)
     setError(null)
     onSavingChange?.(true)
     try {
-      await invoke("set_repeating_task_count", { repeatingTaskId: current.id, date, count })
-      const updated = withCount(current, date, count)
+      await invoke(time ? "set_repeating_task_minutes" : "set_repeating_task_count", {
+        repeatingTaskId: current.id, date, ...(time ? { minutes: value } : { count: value })
+      })
+      const updated = time ? withMinutes(current, date, value) : withCount(current, date, value)
       if (mounted.current) setCurrent(updated)
       onChanged?.(updated)
     } catch (e) {
@@ -146,7 +159,9 @@ function useCompletion(task: RepeatingTask, onChanged?: (task: RepeatingTask) =>
       onSavingChange?.(false)
     }
   }
-  return { current, isSaving, error, save }
+  const save = (date: number, count: number) => saveValue(date, count, false)
+  const saveMinutes = (date: number, minutes: number) => saveValue(date, minutes, true)
+  return { current, isSaving, error, save, saveMinutes }
 }
 
 export function RepeatingTaskHistory({ task, today, onChanged, disabled = false, onSavingChange }: {
@@ -155,13 +170,25 @@ export function RepeatingTaskHistory({ task, today, onChanged, disabled = false,
 }) {
   const currentWeek = mondayOfWeek(today)
   const [week, setWeek] = useState(currentWeek)
+  const [selectedDate, setSelectedDate] = useState(today)
   const previousWeek = useRef(currentWeek)
-  const { current, isSaving, error, save } = useCompletion(task, onChanged, onSavingChange)
+  const { current, isSaving, error, save, saveMinutes } = useCompletion(task, onChanged, onSavingChange)
   useEffect(() => {
     setWeek(value => value === previousWeek.current ? currentWeek : value)
     previousWeek.current = currentWeek
   }, [currentWeek])
+  useEffect(() => {
+    const anchor = Math.min(Math.max(week, today), addCalendarDays(week, 6))
+    if (scheduleForDate(current, anchor)?.durationMinutes && !isScheduled(current, anchor)) {
+      const scheduled = Array.from({ length: 7 }, (_, index) => addCalendarDays(week, index))
+        .filter(date => isScheduled(current, date) && scheduleForDate(current, date)?.durationMinutes)
+      const past = scheduled.filter(date => date <= today)
+      setSelectedDate(past[past.length - 1] ?? scheduled[0] ?? anchor)
+    } else setSelectedDate(anchor)
+  }, [week, today, current.schedule, current.scheduleVersions])
   const progress = periodProgress(current, week === currentWeek ? today : week)
+  const timeGoal = !!scheduleForDate(current, selectedDate)?.durationMinutes
+  const canLogTime = selectedDate <= today && (isScheduled(current, selectedDate) || timeMinutes(current, selectedDate) > 0)
   const busy = disabled || isSaving
   return <div className="repeatingTaskHistory" aria-label={`Completion history for ${task.name}`} aria-busy={isSaving}>
     <div className="repeatWeekHeading">
@@ -181,20 +208,27 @@ export function RepeatingTaskHistory({ task, today, onChanged, disabled = false,
         const state = repeatingDayState(current, date, today, new Set(current.completedDates.map(localDay)))
         const count = completionCount(current, date)
         const target = scheduleForDate(current, date)?.timesPerDay ?? 1
+        const time = !!scheduleForDate(current, date)?.durationMinutes
+        const logged = timeMinutes(current, date)
         const next = !isScheduled(current, date) || count >= target ? 0 : count + 1
-        const available = date <= today && (isScheduled(current, date) || count > 0)
+        const available = date <= today && (isScheduled(current, date) || (time ? logged : count) > 0)
         return <div key={date} className="repeatingDay">
           <span className="repeatingDayLabel" aria-hidden="true">{day.short}</span>
-          <button type="button" className={`repeatingDayCircle is${state[0].toUpperCase()}${state.slice(1)}`}
+          <button type="button" className={`repeatingDayCircle is${state[0].toUpperCase()}${state.slice(1)}${time && date === selectedDate ? " isSelected" : ""}`}
             aria-label={`${task.name}, ${dayDescription(current, date, today)}`}
-            title={`${dayDescription(current, date, today)}${available ? next === 0 ? " — undo completion" : " — add check-in" : ""}`}
-            aria-pressed={state === "completed"} disabled={busy || !available}
-            onClick={() => { void save(date, next) }}>
-            {target > 1 && count > 0 ? count : state === "completed" ? <Check size={13} strokeWidth={2.5} aria-hidden="true" /> : null}
+            title={`${dayDescription(current, date, today)}${available ? time ? " — edit logged time" : next === 0 ? " — undo completion" : " — add check-in" : ""}`}
+            aria-pressed={time ? date === selectedDate : state === "completed"} disabled={busy || !available}
+            onClick={() => { if (time) setSelectedDate(date); else void save(date, next) }}>
+            {time ? state === "completed" ? <Check size={13} strokeWidth={2.5} aria-hidden="true" /> : logged > 0 ? <span className="repeatTimeDot" /> : null
+              : target > 1 && count > 0 ? count : state === "completed" ? <Check size={13} strokeWidth={2.5} aria-hidden="true" /> : null}
           </button>
         </div>
       })}
     </div>
+    {timeGoal && <>
+      <RepeatingTimeProgress task={current} date={selectedDate} />
+      {canLogTime && <RepeatingTimeEditor key={`${selectedDate}-${timeMinutes(current, selectedDate)}`} task={current} date={selectedDate} disabled={busy} onSave={saveMinutes} />}
+    </>}
     {progress && <p className="repeatPeriodProgress">{progress.done} / {progress.target} days this {scheduleForDate(current, week === currentWeek ? today : week)?.frequency === "weekly" ? "week" : "month"}</p>}
     {error && <div className="sidebarMessage isError" role="alert">{error}</div>}
   </div>
@@ -205,7 +239,7 @@ function RepeatingHistoryDetail({ task, today, onChanged }: {
 }) {
   const [month, setMonth] = useState(() => startOfMonth(today))
   const [selectedDate, setSelectedDate] = useState(today)
-  const { current, isSaving, error, save } = useCompletion(task, onChanged)
+  const { current, isSaving, error, save, saveMinutes } = useCompletion(task, onChanged)
   const { selectTask, selectingTaskId, selectionError } = useTaskSelection()
   const setTab = useMainStore(state => state.setSidebarTabState)
   const firstMonth = startOfMonth(task.startDate)
@@ -213,7 +247,8 @@ function RepeatingHistoryDetail({ task, today, onChanged }: {
   const label = new Date(month * 1000).toLocaleDateString(undefined, { month: "long", year: "numeric" })
   const target = scheduleForDate(current, selectedDate)?.timesPerDay ?? 1
   const count = completionCount(current, selectedDate)
-  const editable = selectedDate <= today && (isScheduled(current, selectedDate) || count > 0)
+  const timeGoal = !!scheduleForDate(current, selectedDate)?.durationMinutes
+  const editable = selectedDate <= today && (isScheduled(current, selectedDate) || (timeGoal ? timeMinutes(current, selectedDate) : count) > 0)
   const progress = periodProgress(current, selectedDate)
   const pending = current.scheduleVersions?.find(version => localDay(version.from) > today)
   const changeMonth = (offset: number) => {
@@ -234,9 +269,9 @@ function RepeatingHistoryDetail({ task, today, onChanged }: {
     <div className="repeatMonthHeading">
       <h3 aria-live="polite">{label}</h3>
       <button type="button" className="repeatNavigation" aria-label="Previous month" title="Previous month"
-        disabled={month <= firstMonth} onClick={() => changeMonth(-1)}><ChevronLeft size={16} aria-hidden="true" /></button>
+        disabled={isSaving || month <= firstMonth} onClick={() => changeMonth(-1)}><ChevronLeft size={16} aria-hidden="true" /></button>
       <button type="button" className="repeatNavigation" aria-label="Next month" title="Next month"
-        disabled={month >= latestMonth} onClick={() => changeMonth(1)}><ChevronRight size={16} aria-hidden="true" /></button>
+        disabled={isSaving || month >= latestMonth} onClick={() => changeMonth(1)}><ChevronRight size={16} aria-hidden="true" /></button>
     </div>
     <div className="repeatMonthGrid" aria-label={label}>
       {weekdays.map((day, index) => <span key={`label-${index}`} className="repeatMonthWeekday" aria-hidden="true">{day.short}</span>)}
@@ -246,12 +281,14 @@ function RepeatingHistoryDetail({ task, today, onChanged }: {
         const available = date >= localDay(task.startDate) && date <= today
         const dayCount = completionCount(current, date)
         const dayTarget = scheduleForDate(current, date)?.timesPerDay ?? 1
+        const time = !!scheduleForDate(current, date)?.durationMinutes
+        const logged = timeMinutes(current, date)
         return <button key={date} type="button"
           className={`repeatMonthDay is${state[0].toUpperCase()}${state.slice(1)}${date === today ? " isToday" : ""}`}
           aria-label={dayDescription(current, date, today)} title={dayDescription(current, date, today)}
           aria-pressed={selectedDate === date} aria-current={date === today ? "date" : undefined}
-          disabled={!available} onClick={() => setSelectedDate(date)}>
-          <span>{new Date(date * 1000).getDate()}</span>{dayTarget > 1 && <small>{dayCount}/{dayTarget}</small>}
+          disabled={isSaving || !available} onClick={() => setSelectedDate(date)}>
+          <span>{new Date(date * 1000).getDate()}</span>{time ? logged > 0 && <small>{formatMinutes(logged)}</small> : dayTarget > 1 && <small>{dayCount}/{dayTarget}</small>}
         </button>
       })}
     </div>
@@ -259,7 +296,10 @@ function RepeatingHistoryDetail({ task, today, onChanged }: {
     <div className="repeatDayEditor" aria-busy={isSaving}>
       <h3>{new Date(selectedDate * 1000).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "long" })}</h3>
       {editable ? <>
-        {target === 1 ? <button type="button" className={`taskButton${count > 0 ? "" : " isPrimary"}`} disabled={isSaving}
+        {timeGoal ? <>
+          <RepeatingTimeProgress task={current} date={selectedDate} />
+          <RepeatingTimeEditor key={`${selectedDate}-${timeMinutes(current, selectedDate)}`} task={current} date={selectedDate} disabled={isSaving} onSave={saveMinutes} />
+        </> : target === 1 ? <button type="button" className={`taskButton${count > 0 ? "" : " isPrimary"}`} disabled={isSaving}
           onClick={() => { void save(selectedDate, count > 0 ? 0 : 1) }}>{count > 0 ? "Undo completion" : "Mark complete"}</button>
           : <div className="repeatCountControl">
             <button className="taskButton" type="button" aria-label="Remove check-in" disabled={isSaving || count === 0}

@@ -6,7 +6,8 @@ export type RepeatSchedule = {
   monthDays: number[],
   target: number,
   interval: number,
-  timesPerDay: number
+  timesPerDay: number,
+  durationMinutes?: number
 }
 
 export type RepeatingTask = {
@@ -18,11 +19,12 @@ export type RepeatingTask = {
   completedDates: number[],
   schedule?: RepeatSchedule,
   scheduleVersions?: { from: number, schedule: RepeatSchedule }[],
-  completionCounts?: { date: number, count: number }[]
+  completionCounts?: { date: number, count: number }[],
+  timeEntries?: { date: number, minutes: number }[]
 }
 
 type ScheduleTask = Pick<RepeatingTask, "startDate" | "days"> & Partial<Pick<RepeatingTask,
-  "schedule" | "scheduleVersions" | "completedDates" | "completionCounts">>
+  "schedule" | "scheduleVersions" | "completedDates" | "completionCounts" | "timeEntries">>
 
 export type RepeatingDayState = "inactive" | "active" | "partial" | "completed" | "missed"
 
@@ -34,17 +36,25 @@ export type RepeatingTaskDraft = {
   target: number,
   interval: number,
   timesPerDay: number,
+  goalType: "check_ins" | "time",
+  durationAmount: number,
+  durationUnit: "minutes" | "hours",
   startDate: string
 }
 
 export function newRepeatingTaskDraft(name = ""): RepeatingTaskDraft {
   return { name, frequency: "daily", days: [1, 2, 3, 4, 5], monthDays: [1], target: 3,
-    interval: 1, timesPerDay: 1, startDate: "" }
+    interval: 1, timesPerDay: 1, goalType: "check_ins", durationAmount: 40, durationUnit: "minutes", startDate: "" }
 }
 
 export function repeatingTaskDraft(task: RepeatingTask): RepeatingTaskDraft {
   const schedule = taskSchedule(task)
+  const minutes = schedule.durationMinutes
+  const wholeHours = minutes !== undefined && minutes % 60 === 0
   return { name: task.name, ...schedule, days: [...schedule.days], monthDays: [...schedule.monthDays],
+    goalType: minutes === undefined ? "check_ins" : "time",
+    durationAmount: minutes === undefined ? 40 : wholeHours ? minutes / 60 : minutes,
+    durationUnit: wholeHours ? "hours" : "minutes",
     startDate: dateInputValue(task.startDate) }
 }
 
@@ -57,6 +67,10 @@ export function validateRepeatSchedule(schedule: RepeatSchedule): RepeatSchedule
   if (!frequencies.includes(schedule.frequency)) throw new Error("Choose a repeat schedule.")
   if (!integerIn(schedule.interval, 1, 365)) throw new Error("Repeat interval must be between 1 and 365.")
   if (!integerIn(schedule.timesPerDay, 1, 100)) throw new Error("Times per day must be between 1 and 100.")
+  const maximumMinutes = schedule.frequency === "weekly" ? 10080 : schedule.frequency === "monthly" ? 44640 : 1440
+  if (schedule.durationMinutes !== undefined && !integerIn(schedule.durationMinutes, 1, maximumMinutes)) {
+    throw new Error(`Time goal must be between 1 and ${maximumMinutes} whole minutes.`)
+  }
   if (!integerIn(schedule.target, 1, schedule.frequency === "weekly" ? 7 : 31)) {
     throw new Error(schedule.frequency === "weekly"
       ? "Choose between 1 and 7 days per week." : "Choose between 1 and 31 days per month.")
@@ -78,9 +92,15 @@ export function repeatingTaskPayload(
   now = Date.now() / 1000
 ) {
   if (!draft.name.trim()) throw new Error("Enter a repeating task name.")
+  const duration = (draft.durationAmount ?? 40) * (draft.durationUnit === "hours" ? 60 : 1)
+  // Decimal hours can produce floating-point noise despite representing whole minutes.
+  const durationMinutes = Math.abs(duration - Math.round(duration)) < 1e-9 ? Math.round(duration) : duration
+  const timeGoal = draft.goalType === "time"
   const schedule = validateRepeatSchedule({
     frequency: draft.frequency ?? "weekdays", days: draft.days, monthDays: draft.monthDays ?? [1],
-    target: draft.target ?? 3, interval: draft.interval ?? 1, timesPerDay: draft.timesPerDay ?? 1
+    target: timeGoal ? 3 : draft.target ?? 3, interval: draft.interval ?? 1,
+    timesPerDay: timeGoal ? 1 : draft.timesPerDay ?? 1,
+    ...(timeGoal ? { durationMinutes } : {})
   })
   return {
     name: draft.name.trim(),
@@ -178,6 +198,15 @@ export function completionCount(task: ScheduleTask, timestamp: number): number {
     ? scheduleForDate(task, date)?.timesPerDay ?? 1 : 0
 }
 
+// Entries store the total for a local day, so duplicate timestamps must not add time twice.
+export function timeMinutes(task: ScheduleTask, timestamp: number): number {
+  const date = localDay(timestamp)
+  const minutes = (task.timeEntries ?? [])
+    .filter(entry => localDay(entry.date) === date && Number.isFinite(entry.minutes))
+    .map(entry => Math.floor(entry.minutes))
+  return Math.max(0, ...minutes)
+}
+
 export function isScheduled(task: ScheduleTask, timestamp: number): boolean {
   const date = localDay(timestamp)
   const version = versionForDate(task, date)
@@ -206,6 +235,7 @@ export function periodProgress(task: ScheduleTask, timestamp: number): RepeatPer
   const version = versionForDate(task, date)
   if (!version || !isScheduled(task, date)) return null
   const { schedule } = version
+  if (schedule.durationMinutes !== undefined) return null
   if (schedule.frequency !== "weekly" && schedule.frequency !== "monthly") return null
   const start = Math.max(schedule.frequency === "weekly" ? mondayOfWeek(date) : monthStart(date),
     localDay(task.startDate), version.from)
@@ -224,6 +254,29 @@ export function periodProgress(task: ScheduleTask, timestamp: number): RepeatPer
   return { done, target, start, end, complete: done >= target }
 }
 
+export function timeProgress(task: ScheduleTask, timestamp: number): RepeatPeriodProgress | null {
+  const date = localDay(timestamp)
+  const version = versionForDate(task, date)
+  if (!version || !isScheduled(task, date) || version.schedule.durationMinutes === undefined) return null
+  const { schedule } = version
+  const target = version.schedule.durationMinutes
+  const weekly = schedule.frequency === "weekly"
+  const monthly = schedule.frequency === "monthly"
+  if (!weekly && !monthly) {
+    const done = timeMinutes(task, date)
+    return { done, target, start: date, end: date, complete: done >= target }
+  }
+  const start = Math.max(weekly ? mondayOfWeek(date) : monthStart(date), localDay(task.startDate), version.from)
+  const nextRevision = versions(task).find(revision => revision.from > date)
+  const naturalEnd = weekly ? addCalendarDays(mondayOfWeek(date), 6) : monthEnd(date)
+  const end = nextRevision ? Math.min(naturalEnd, addCalendarDays(nextRevision.from, -1)) : naturalEnd
+  let done = 0
+  for (let cursor = start; cursor <= end; cursor = addCalendarDays(cursor, 1)) {
+    if (isScheduled(task, cursor)) done += timeMinutes(task, cursor)
+  }
+  return { done, target, start, end, complete: done >= target }
+}
+
 export function repeatingDayState(
   task: ScheduleTask,
   timestamp: number,
@@ -233,6 +286,15 @@ export function repeatingDayState(
   const date = localDay(timestamp)
   if (date < localDay(task.startDate)) return "inactive"
   const schedule = scheduleForDate(task, date)
+  if (schedule?.durationMinutes !== undefined) {
+    const minutes = timeMinutes(task, date)
+    const progress = timeProgress(task, date)
+    if (minutes > 0) return (progress?.complete ||
+      (!progress && schedule.frequency !== "weekly" && schedule.frequency !== "monthly" && minutes >= schedule.durationMinutes))
+      ? "completed" : "partial"
+    if (!progress || progress.complete) return "inactive"
+    return progress.end < localDay(today) ? "missed" : "active"
+  }
   const count = completionCount(task, date)
   // Saved completions remain part of history even when the date is no longer due.
   if (completedDays.has(date) || count >= (schedule?.timesPerDay ?? 1)) return "completed"
@@ -246,6 +308,21 @@ export function repeatingDayState(
 
 export function repeatingScheduleLabel(schedule: RepeatSchedule): string {
   const interval = schedule.interval
+  if (schedule.durationMinutes !== undefined) {
+    const duration = formatMinutes(schedule.durationMinutes)
+    switch (schedule.frequency) {
+      case "daily": return `${duration} a day`
+      case "weekdays": return `${duration} a day · ` +
+        schedule.days.map(day => weekdays[day - 1]?.name.slice(0, 3)).join(", ") +
+        (interval > 1 ? ` · every ${interval} weeks` : "")
+      case "weekly": return `${duration} a week` + (interval > 1 ? ` · every ${interval} weeks` : "")
+      case "month_dates": return `${duration} a day · ` +
+        schedule.monthDays.map(day => day === 32 ? "last" : String(day)).join(", ") +
+        (interval > 1 ? ` · every ${interval} months` : " of each month")
+      case "monthly": return `${duration} a month` + (interval > 1 ? ` · every ${interval} months` : "")
+      case "interval": return interval === 1 ? `${duration} a day` : `${duration} every ${interval} days`
+    }
+  }
   let label: string
   switch (schedule.frequency) {
     case "daily": label = "Every day"; break
@@ -260,6 +337,13 @@ export function repeatingScheduleLabel(schedule: RepeatSchedule): string {
     case "interval": label = interval === 1 ? "Every day" : `Every ${interval} days`; break
   }
   return label + (schedule.timesPerDay > 1 ? ` · ${schedule.timesPerDay} times a day` : "")
+}
+
+export function formatMinutes(minutes: number): string {
+  const total = Math.max(0, Math.floor(minutes))
+  const hours = Math.floor(total / 60)
+  const remainder = total % 60
+  return hours > 0 ? `${hours}h${remainder > 0 ? ` ${remainder}m` : ""}` : `${remainder}m`
 }
 
 export function canNavigateWeek(week: number, direction: -1 | 1, startDate: number, today: number): boolean {

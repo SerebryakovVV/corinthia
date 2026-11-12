@@ -57,6 +57,7 @@ pub fn run() {
             crate::repeating_tasks::set_repeating_task_completed,
             crate::repeating_tasks::set_repeating_task_schedule,
             crate::repeating_tasks::set_repeating_task_count,
+            crate::repeating_tasks::set_repeating_task_minutes,
             crate::db::get_books_by_task_id,
             crate::db::set_book_current_pages,
             crate::db::get_task,

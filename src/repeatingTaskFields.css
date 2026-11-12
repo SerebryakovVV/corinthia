@@ -1,6 +1,7 @@
 .repeatingFields.isInline { margin: 0; padding: 0; border: 0; }
 .repeatingFields.isInline > label:first-of-type { margin-top: 6px; }
 .repeatingFields > select,
+.repeatingNumberRow > select,
 .repeatingNumberRow > input {
   min-width: 0;
   box-sizing: border-box;
@@ -17,6 +18,13 @@
 .repeatingNumberRow > label { flex: 1; }
 .repeatingNumberRow > input { width: 62px; flex: 0 0 62px; }
 .repeatingNumberRow > span { width: 58px; color: #65758a; }
+.repeatingDurationRow > select { flex: 0 0 84px; width: 84px; }
+.repeatingGoalType { display: flex; gap: 3px; padding: 3px; margin-top: 5px; border: 1px solid var(--border); border-radius: 7px; background: var(--surface); }
+.repeatingGoalType > button { flex: 1; min-width: 0; padding: 6px 8px; border: 1px solid transparent; border-radius: 4px; background: transparent; color: #738196; font: inherit; font-size: 12px; cursor: pointer; }
+.repeatingGoalType > button[aria-pressed="true"] { background: var(--selection); border-color: #d3deee; color: var(--accent); font-weight: 500; }
+.repeatingGoalType > button:hover:enabled { background: var(--selection); color: var(--accent); }
+.repeatingGoalType > button:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.repeatingFields:disabled .repeatingGoalType > button { opacity: 0.65; cursor: default; }
 .repeatingMonthPicker { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; margin-top: 6px; }
 .repeatingMonthPicker button {
   min-height: 27px;

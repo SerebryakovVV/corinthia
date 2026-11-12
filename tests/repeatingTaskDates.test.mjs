@@ -12,7 +12,7 @@ const {
   addCalendarDays, canNavigateWeek, dateInputValue, formatWeekDate,
   completionCount, isScheduled, localDay, mondayOfWeek, newRepeatingTaskDraft, parseDateInput,
   periodProgress, repeatingDayState, repeatingScheduleLabel, repeatingTaskDraft, repeatingTaskPayload,
-  scheduleForDate, taskSchedule, validateRepeatSchedule, weekdayNumber
+  scheduleForDate, taskSchedule, validateRepeatSchedule, weekdayNumber, formatMinutes, timeMinutes, timeProgress
 } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString("base64")}`);
 
 // Exercise calendar arithmetic across DST, including 23- and 25-hour days.
@@ -293,4 +293,162 @@ test("labels describe all schedule types and combined daily counts", () => {
   assert.equal(repeatingScheduleLabel(schedule({ frequency: "month_dates", monthDays: [1, 32] })), "1, last of each month");
   assert.equal(repeatingScheduleLabel(schedule({ frequency: "monthly", target: 5, interval: 3 })), "5 days a month · every 3 months");
   assert.equal(repeatingScheduleLabel(schedule({ frequency: "interval", interval: 4, timesPerDay: 2 })), "Every 4 days · 2 times a day");
+});
+
+test("time goal drafts round trip minutes and whole hours without changing check-in payloads", () => {
+  const original = newRepeatingTaskDraft("Read");
+  assert.equal(original.goalType, "check_ins");
+  assert.equal(repeatingTaskPayload(original).schedule.durationMinutes, undefined);
+  const daily = { ...original, goalType: "time", frequency: "weekdays", days: [7, 5], durationAmount: 40 };
+  const payload = repeatingTaskPayload(daily);
+  assert.equal(payload.schedule.durationMinutes, 40);
+  assert.equal(payload.days, 57);
+  assert.deepEqual(payload.schedule.days, [5, 7]);
+  assert.equal(repeatingTaskDraft(recurring(payload.schedule)).durationAmount, 40);
+  assert.equal(repeatingTaskDraft(recurring(payload.schedule)).durationUnit, "minutes");
+  const weekly = repeatingTaskPayload({ ...original, goalType: "time", frequency: "weekly", durationAmount: 6, durationUnit: "hours" });
+  assert.equal(weekly.schedule.durationMinutes, 360);
+  const draft = repeatingTaskDraft(recurring(weekly.schedule));
+  assert.equal(draft.goalType, "time");
+  assert.equal(draft.durationAmount, 6);
+  assert.equal(draft.durationUnit, "hours");
+  assert.equal(repeatingTaskPayload({ ...draft, goalType: "check_ins" }).schedule.durationMinutes, undefined);
+  assert.equal(repeatingTaskPayload({ ...draft, durationAmount: 1.5 }).schedule.durationMinutes, 90);
+  assert.equal(repeatingTaskPayload({ ...draft, durationAmount: 1.1 }).schedule.durationMinutes, 66);
+  assert.equal(repeatingTaskPayload({ ...draft, durationAmount: 4.1 }).schedule.durationMinutes, 246);
+  assert.throws(() => repeatingTaskPayload({ ...draft, durationAmount: 1.001 }), /whole minutes/);
+});
+
+test("time goals replace dormant check-in fields while retaining active schedule validation", () => {
+  const draft = { ...newRepeatingTaskDraft("Read"), goalType: "time", frequency: "weekly", target: 0, timesPerDay: 0 };
+  const saved = repeatingTaskPayload(draft).schedule;
+  assert.equal(saved.durationMinutes, 40);
+  assert.equal(saved.target, 3);
+  assert.equal(saved.timesPerDay, 1);
+  assert.throws(() => repeatingTaskPayload({ ...draft, interval: 0 }), /interval/);
+  assert.throws(() => repeatingTaskPayload({ ...draft, frequency: "weekdays", days: [] }), /weekday/);
+  assert.throws(() => repeatingTaskPayload({ ...draft, frequency: "month_dates", monthDays: [] }), /month date/);
+  assert.throws(() => repeatingTaskPayload({ ...draft, goalType: "check_ins" }), /Times per day/);
+});
+
+test("time goals validate whole-minute amounts against their calendar period", () => {
+  for (const frequency of ["daily", "weekdays", "month_dates", "interval", "weekly", "monthly"]) {
+    const maximum = frequency === "weekly" ? 10080 : frequency === "monthly" ? 44640 : 1440;
+    assert.equal(validateRepeatSchedule(schedule({ frequency, durationMinutes: maximum })).durationMinutes, maximum);
+    for (const invalid of [0, -1, .5, maximum + 1, NaN, Infinity, null]) {
+      assert.throws(() => validateRepeatSchedule(schedule({ frequency, durationMinutes: invalid })), /whole minutes/);
+    }
+  }
+  assert.throws(() => repeatingTaskPayload({ ...newRepeatingTaskDraft("Read"), goalType: "time", durationAmount: .5 }), /whole minutes/);
+  assert.throws(() => repeatingTaskPayload({ ...newRepeatingTaskDraft("Read"), goalType: "time", durationAmount: 25, durationUnit: "hours" }), /whole minutes/);
+});
+
+test("daily time goals on Friday and Sunday use independent progress and ignore check-ins", () => {
+  const timed = recurring({ frequency: "weekdays", days: [5, 7], durationMinutes: 40 }, {
+    timeEntries: [{ date: day("2026-10-09"), minutes: 25 }, { date: day("2026-10-11"), minutes: 45 }],
+    completionCounts: [{ date: day("2026-10-09"), count: 1 }],
+    completedDates: [day("2026-10-09")]
+  });
+  assert.deepEqual(timeProgress(timed, day("2026-10-09")), {
+    start: day("2026-10-09"), end: day("2026-10-09"), done: 25, target: 40, complete: false
+  });
+  assert.equal(timeProgress(timed, day("2026-10-10")), null);
+  assert.equal(timeProgress(timed, day("2026-10-11")).done, 45);
+  assert.equal(timeProgress(timed, day("2026-10-11")).complete, true);
+  assert.equal(repeatingDayState(timed, day("2026-10-09"), day("2026-10-12"), new Set(timed.completedDates)), "partial");
+  assert.equal(repeatingDayState(timed, day("2026-10-11"), day("2026-10-12")), "completed");
+  assert.equal(repeatingDayState(timed, day("2026-10-16"), day("2026-10-17")), "missed");
+  assert.equal(repeatingDayState(timed, day("2026-10-17"), day("2026-10-17")), "inactive");
+  assert.equal(repeatingDayState(timed, day("2026-10-18"), day("2026-10-18")), "active");
+});
+
+test("weekly time accumulates over days, preserves extra time and resets on Monday", () => {
+  const timed = recurring({ frequency: "weekly", durationMinutes: 360 }, {
+    timeEntries: [{ date: day("2026-10-05"), minutes: 120 }, { date: day("2026-10-07"), minutes: 150 }]
+  });
+  assert.deepEqual(timeProgress(timed, day("2026-10-08")), {
+    start: day("2026-10-05"), end: day("2026-10-11"), done: 270, target: 360, complete: false
+  });
+  assert.equal(periodProgress(timed, day("2026-10-08")), null);
+  assert.equal(repeatingDayState(timed, day("2026-10-05"), day("2026-10-08")), "partial");
+  assert.equal(repeatingDayState(timed, day("2026-10-06"), day("2026-10-08")), "active");
+  assert.equal(repeatingDayState(timed, day("2026-10-06"), day("2026-10-12")), "missed");
+  const completed = { ...timed, timeEntries: [...timed.timeEntries, { date: day("2026-10-09"), minutes: 100 }] };
+  assert.equal(timeProgress(completed, day("2026-10-09")).done, 370);
+  assert.equal(timeProgress(completed, day("2026-10-09")).complete, true);
+  assert.equal(repeatingDayState(completed, day("2026-10-05"), day("2026-10-12")), "completed");
+  assert.equal(repeatingDayState(completed, day("2026-10-06"), day("2026-10-12")), "inactive");
+  assert.equal(timeProgress(completed, day("2026-10-12")).done, 0);
+});
+
+test("time period boundaries respect starts, alternating weeks, leap months and DST", () => {
+  const weekly = recurring({ frequency: "weekly", durationMinutes: 360, interval: 2 }, {
+    startDate: day("2026-03-07"),
+    timeEntries: [{ date: day("2026-03-07"), minutes: 100 }, { date: day("2026-03-08"), minutes: 120 }]
+  });
+  assert.deepEqual(timeProgress(weekly, day("2026-03-08")), {
+    start: day("2026-03-07"), end: day("2026-03-08"), done: 220, target: 360, complete: false
+  });
+  assert.equal(timeProgress(weekly, day("2026-03-09")), null);
+  assert.equal(timeProgress(weekly, day("2026-03-16")).done, 0);
+  const monthly = recurring({ frequency: "monthly", durationMinutes: 600 }, {
+    startDate: day("2024-02-27"),
+    timeEntries: [{ date: day("2024-02-27"), minutes: 300 }, { date: day("2024-02-29"), minutes: 300 }]
+  });
+  assert.deepEqual(timeProgress(monthly, day("2024-02-28")), {
+    start: day("2024-02-27"), end: day("2024-02-29"), done: 600, target: 600, complete: true
+  });
+  assert.equal(timeProgress(monthly, day("2024-03-01")).done, 0);
+});
+
+test("time revisions split periods and retain the previous measurement type", () => {
+  const before = schedule({ frequency: "weekly", durationMinutes: 360 });
+  const after = schedule({ frequency: "weekly", durationMinutes: 120 });
+  const revised = recurring({}, { scheduleVersions: [
+    { from: day("2026-10-05"), schedule: before },
+    { from: day("2026-10-08"), schedule: after },
+    { from: day("2026-10-12"), schedule: schedule() }
+  ], timeEntries: [
+    { date: day("2026-10-06"), minutes: 200 },
+    { date: day("2026-10-08"), minutes: 120 },
+    { date: day("2026-10-12"), minutes: 120 }
+  ], completionCounts: [{ date: day("2026-10-06"), count: 1 }] });
+  assert.deepEqual(timeProgress(revised, day("2026-10-06")), {
+    start: day("2026-10-05"), end: day("2026-10-07"), done: 200, target: 360, complete: false
+  });
+  assert.deepEqual(timeProgress(revised, day("2026-10-09")), {
+    start: day("2026-10-08"), end: day("2026-10-11"), done: 120, target: 120, complete: true
+  });
+  assert.equal(timeProgress(revised, day("2026-10-12")), null);
+  assert.equal(timeProgress(revised, day("2026-10-04")), null);
+  assert.equal(repeatingDayState(revised, day("2026-10-06"), day("2026-10-12")), "partial");
+  assert.equal(repeatingDayState(revised, day("2026-10-12"), day("2026-10-12")), "active");
+});
+
+test("daily time totals normalize timestamps, avoid duplication and support old tasks", () => {
+  const timed = recurring({ durationMinutes: 40 }, { timeEntries: [
+    { date: day("2026-10-05"), minutes: 20 },
+    { date: day("2026-10-05") + 3600, minutes: 40 },
+    { date: day("2026-10-06"), minutes: -2 },
+    { date: day("2026-10-06"), minutes: NaN }
+  ] });
+  assert.equal(timeMinutes(timed, day("2026-10-05") + 7200), 40);
+  assert.equal(timeMinutes(timed, day("2026-10-06")), 0);
+  assert.equal(timeMinutes(recurring(), day("2026-10-05")), 0);
+  assert.equal(timeProgress(recurring(), day("2026-10-05")), null);
+});
+
+test("duration labels cover all recurrence types without check-in text", () => {
+  assert.equal(formatMinutes(0), "0m");
+  assert.equal(formatMinutes(40), "40m");
+  assert.equal(formatMinutes(60), "1h");
+  assert.equal(formatMinutes(80), "1h 20m");
+  assert.equal(repeatingScheduleLabel(schedule({ durationMinutes: 40 })), "40m a day");
+  assert.equal(repeatingScheduleLabel(schedule({ durationMinutes: 40, frequency: "weekdays", days: [5, 7] })), "40m a day · Fri, Sun");
+  assert.equal(repeatingScheduleLabel(schedule({ durationMinutes: 360, frequency: "weekly", timesPerDay: 5 })), "6h a week");
+  assert.equal(repeatingScheduleLabel(schedule({ durationMinutes: 360, frequency: "weekly", interval: 2 })), "6h a week · every 2 weeks");
+  assert.equal(repeatingScheduleLabel(schedule({ durationMinutes: 600, frequency: "monthly" })), "10h a month");
+  assert.equal(repeatingScheduleLabel(schedule({ durationMinutes: 600, frequency: "monthly", interval: 3 })), "10h a month · every 3 months");
+  assert.equal(repeatingScheduleLabel(schedule({ durationMinutes: 40, frequency: "month_dates", monthDays: [1, 32] })), "40m a day · 1, last of each month");
+  assert.equal(repeatingScheduleLabel(schedule({ durationMinutes: 80, frequency: "interval", interval: 3 })), "1h 20m every 3 days");
 });
