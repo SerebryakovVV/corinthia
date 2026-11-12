@@ -54,6 +54,8 @@ export async function mountTaskPreviewFixture(seed = {}) {
   let failGroupSave = params.has("failGroupSave");
   let failInboxLoad = params.has("failInboxLoad");
   let failInboxSave = params.has("failInboxSave");
+  let failTimer = params.has("failTimer");
+  let timer = structuredClone(seed.timer ?? null);
   let pickedFiles = 0;
   const nextId = records => Math.max(0, ...records.map(record => record.id)) + 1;
   const findTask = id => {
@@ -128,8 +130,75 @@ export async function mountTaskPreviewFixture(seed = {}) {
     if (params.has("slowSave")) await new Promise(resolve => setTimeout(resolve, 600));
     if (failInboxSave) { failInboxSave = false; throw new Error("Test unsorted task could not be saved."); }
   };
+  const nowSeconds = () => Math.floor(Date.now() / 1000);
+  const secondsForDay = (task, date) => Math.max(0, ...(task.timeEntries ?? [])
+    .filter(entry => localDay(entry.date) === date)
+    .map(entry => entry.seconds ?? entry.minutes * 60));
+  const saveSeconds = (task, date, seconds) => {
+    task.timeEntries = (task.timeEntries ?? []).filter(entry => localDay(entry.date) !== date);
+    if (seconds > 0) task.timeEntries.push({ date, minutes: Math.floor(seconds / 60), seconds });
+    task.completedDates = task.completedDates.filter(value => localDay(value) !== date);
+    const schedule = scheduleForDate(task, date);
+    if (schedule?.durationMinutes && !["weekly", "monthly"].includes(schedule.frequency) && seconds >= schedule.durationMinutes * 60) {
+      task.completedDates.push(date);
+    }
+  };
+  const hasTimeGoal = (task, date) => !!scheduleForDate(task, date)?.durationMinutes && isScheduled(task, date);
+  const checkpointTimer = (now = nowSeconds()) => {
+    if (!timer) return;
+    const task = schedules.find(task => task.id === timer.repeatingTaskId);
+    if (!task) { timer = null; return; }
+    let cursor = timer.checkpointAt;
+    if (now < cursor) return; // A clock correction cannot double-count saved time.
+    let days = 0;
+    while (cursor < now) {
+      const date = localDay(cursor);
+      if (!hasTimeGoal(task, date) || ++days > 3660) { timer = null; return; }
+      const end = Math.min(now, addCalendarDays(date, 1));
+      const existing = secondsForDay(task, date);
+      const seconds = Math.min(86400, existing + end - cursor);
+      saveSeconds(task, date, seconds);
+      cursor = end;
+      timer.checkpointAt = cursor;
+      if (seconds >= 86400) { timer = null; return; }
+    }
+    if (!hasTimeGoal(task, localDay(now))) timer = null;
+  };
+  const timerResult = (now = nowSeconds()) => {
+    checkpointTimer(now);
+    if (timer) {
+      const task = findSchedule(timer.repeatingTaskId);
+      timer.name = task.name;
+      timer.taskId = task.taskId;
+    }
+    return { timer: structuredClone(timer), tasks: structuredClone(schedules), now };
+  };
+  const checkTimerSave = async () => {
+    if (params.has("slowSave")) await new Promise(resolve => setTimeout(resolve, 600));
+    if (failTimer) { failTimer = false; throw new Error("Test timer change could not be saved. Please retry."); }
+  };
   window.__TAURI_INTERNALS__ = {
     async invoke(command, args = {}) {
+      if (command === "get_repeating_timer_state") return timerResult();
+      if (command === "start_repeating_task_timer") {
+        await checkTimerSave();
+        const now = nowSeconds();
+        const task = findSchedule(args.repeatingTaskId);
+        if (!hasTimeGoal(task, localDay(now))) throw new Error("This task has no time goal scheduled today.");
+        if (secondsForDay(task, localDay(now)) >= 86400) throw new Error("This day's logged time has reached 24 hours.");
+        checkpointTimer(now);
+        if (timer?.repeatingTaskId !== task.id) {
+          timer = { repeatingTaskId: task.id, taskId: task.taskId, name: task.name, startedAt: now, checkpointAt: now };
+        }
+        return timerResult(now);
+      }
+      if (command === "pause_repeating_task_timer") {
+        await checkTimerSave();
+        const now = nowSeconds();
+        checkpointTimer(now);
+        if (timer?.repeatingTaskId === args.repeatingTaskId) timer = null;
+        return timerResult(now);
+      }
       if (command === "get_unsorted_tasks") {
         if (failInboxLoad) {
           setTimeout(() => { failInboxLoad = false; }, 0);
@@ -220,7 +289,10 @@ export async function mountTaskPreviewFixture(seed = {}) {
         refreshChildren();
         return structuredClone(subtree(args.taskId));
       }
-      if (command === "get_repeating_tasks") return structuredClone(schedules);
+      if (command === "get_repeating_tasks") {
+        checkpointTimer();
+        return structuredClone(schedules);
+      }
       if (command === "get_tasks_by_parent_id") return structuredClone(tasks.filter(task => task.parentId === args.parentId));
       if (command === "get_tasks_with_deadlines") {
         if (failDeadlineLoad) {
@@ -333,15 +405,13 @@ export async function mountTaskPreviewFixture(seed = {}) {
       if (command === "set_repeating_task_minutes") {
         if (params.has("slowSave")) await new Promise(resolve => setTimeout(resolve, 600));
         if (failCompletion) { failCompletion = false; throw new Error("Test time entry could not be saved."); }
+        if (timer?.repeatingTaskId === args.repeatingTaskId) throw new Error("Pause this timer before adjusting logged time.");
         const task = findSchedule(args.repeatingTaskId);
         const date = localDay(args.date);
         const schedule = scheduleForDate(task, date);
         if (!Number.isInteger(args.minutes) || args.minutes < 0 || args.minutes > 1440) throw new Error("Enter a total between 0 and 24 hours.");
         if (date > today || (args.minutes > timeMinutes(task, date) && (!schedule?.durationMinutes || !isScheduled(task, date)))) throw new Error("This task is not scheduled for that date.");
-        task.timeEntries = (task.timeEntries ?? []).filter(entry => localDay(entry.date) !== date);
-        if (args.minutes > 0) task.timeEntries.push({ date, minutes: args.minutes });
-        task.completedDates = task.completedDates.filter(value => localDay(value) !== date);
-        if (schedule?.durationMinutes && !["weekly", "monthly"].includes(schedule.frequency) && args.minutes >= schedule.durationMinutes) task.completedDates.push(date);
+        saveSeconds(task, date, args.minutes * 60);
         return;
       }
       if (command === "delete_repeating_task") {
@@ -349,6 +419,7 @@ export async function mountTaskPreviewFixture(seed = {}) {
         const schedule = findSchedule(args.repeatingTaskId);
         // Completion history belongs to this record, matching the SQLite cascade.
         schedules.splice(schedules.indexOf(schedule), 1);
+        if (timer?.repeatingTaskId === schedule.id) timer = null;
         return 1;
       }
       if (command === "set_repeating_task_completed") {
@@ -393,6 +464,7 @@ export async function mountTaskPreviewFixture(seed = {}) {
             if (ids.has(records[index].taskId)) records.splice(index, 1);
           }
         }
+        if (timer && !schedules.some(schedule => schedule.id === timer.repeatingTaskId)) timer = null;
         for (const group of taskGroups) group.taskIds = group.taskIds.filter(id => !ids.has(id));
         tasks.filter(sibling => sibling.parentId === task.parentId && sibling.position > task.position)
           .forEach(sibling => { sibling.position--; });

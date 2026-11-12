@@ -60,3 +60,12 @@
 .repeatTimeInputs .taskButton { flex-shrink: 0; min-height: 30px; }
 .repeatTimeHint { margin: 5px 0 0; color: #8290a2; font-size: 10px; }
 .repeatTimeInputs input:disabled { opacity: .6; }
+.repeatingPeriodHistory .repeatTimeProgress { margin-top: 12px; }
+.repeatPeriodList { list-style: none; margin: 22px 0 0; padding: 0; }
+.repeatPeriodCard { padding: 16px 0; border-bottom: 1px solid var(--border); }
+.repeatPeriodCard:first-child { padding-top: 0; }
+.repeatPeriodTitle { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.repeatPeriodTitle h3 { margin: 0; color: #52657e; font-size: 13px; font-weight: 500; }
+.repeatPeriodTitle > span { color: var(--accent); font-size: 10px; }
+.repeatPeriodCard .repeatTimeProgress { margin-top: 10px; }
+.repeatEarlierPeriods { margin-top: 14px; width: 100%; }

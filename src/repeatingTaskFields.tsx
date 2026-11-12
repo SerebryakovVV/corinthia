@@ -93,8 +93,8 @@ export default function RepeatingTaskFields({ draft, onChange, disabled = false,
           </select>
         </div>
         <p className="repeatingEditNote">{quota
-          ? `Log time on any day of the ${period}. It adds up toward one ${period === "week" ? "weekly" : "monthly"} goal.`
-          : "Log time toward a separate goal on each scheduled day."}</p>
+          ? `Run the timer on any day of the ${period}. Time adds up toward one ${period === "week" ? "weekly" : "monthly"} goal.`
+          : "The timer counts toward a separate goal on each scheduled day."}</p>
       </> : <div className="repeatingNumberRow">
         <label htmlFor={`${id}-times`}>Times per day</label>
         <input id={`${id}-times`} type="number" min={1} max={100} required

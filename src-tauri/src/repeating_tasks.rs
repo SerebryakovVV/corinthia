@@ -2,6 +2,8 @@ use crate::db::DbConnection;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 
+pub mod timer;
+
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum RepeatFrequency {
@@ -127,6 +129,7 @@ pub struct CompletionCount {
 pub struct TimeEntry {
     pub date: i64,
     pub minutes: i64,
+    pub seconds: i64,
 }
 
 #[derive(Debug, Serialize)]
@@ -182,6 +185,20 @@ pub fn migrate_repeating_tasks(connection: &Connection) -> Result<(), String> {
              date INTEGER NOT NULL,
              minutes INTEGER NOT NULL CHECK (minutes BETWEEN 1 AND 1440),
              PRIMARY KEY (repeating_task_id, date)
+         );
+         CREATE TABLE IF NOT EXISTS repeating_task_time_seconds (
+             repeating_task_id INTEGER NOT NULL REFERENCES repeating_tasks(id) ON DELETE CASCADE,
+             date INTEGER NOT NULL,
+             seconds INTEGER NOT NULL CHECK (seconds BETWEEN 1 AND 86400),
+             PRIMARY KEY (repeating_task_id, date)
+         );
+         INSERT OR IGNORE INTO repeating_task_time_seconds (repeating_task_id, date, seconds)
+             SELECT repeating_task_id, date, minutes * 60 FROM repeating_task_time_entries;
+         CREATE TABLE IF NOT EXISTS repeating_task_running_timer (
+             singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+             repeating_task_id INTEGER NOT NULL REFERENCES repeating_tasks(id) ON DELETE CASCADE,
+             started_at INTEGER NOT NULL,
+             checkpoint_at INTEGER NOT NULL
          );",
     )
     .map_err(|e| e.to_string())?;
@@ -478,13 +495,19 @@ fn load_repeating_tasks(connection: &Connection) -> Result<Vec<RepeatingTask>, S
             }
         }
         let mut time_statement = connection.prepare(
-            "select date, minutes from repeating_task_time_entries where repeating_task_id = ?1 order by date"
+            "select date, seconds from repeating_task_time_seconds where repeating_task_id = ?1
+             union all select date, minutes * 60 from repeating_task_time_entries legacy
+             where repeating_task_id = ?1 and not exists (
+                 select 1 from repeating_task_time_seconds precise
+                 where precise.repeating_task_id = legacy.repeating_task_id and precise.date = legacy.date
+             ) order by date"
         ).map_err(|e| e.to_string())?;
         let time_entries = time_statement
             .query_map([id], |row| {
                 Ok(TimeEntry {
                     date: row.get(0)?,
-                    minutes: row.get(1)?,
+                    minutes: row.get::<_, i64>(1)? / 60,
+                    seconds: row.get(1)?,
                 })
             })
             .map_err(|e| e.to_string())?
@@ -527,8 +550,12 @@ fn load_repeating_tasks(connection: &Connection) -> Result<Vec<RepeatingTask>, S
 
 #[tauri::command]
 pub fn get_repeating_tasks(db: tauri::State<DbConnection>) -> Result<Vec<RepeatingTask>, String> {
-    let connection = db.0.lock().map_err(|e| e.to_string())?;
-    load_repeating_tasks(&connection)
+    let mut connection = db.0.lock().map_err(|e| e.to_string())?;
+    let tx = connection.transaction().map_err(|e| e.to_string())?;
+    timer::checkpoint(&tx, current_timestamp(&tx)?)?;
+    let tasks = load_repeating_tasks(&tx)?;
+    tx.commit().map_err(|e| e.to_string())?;
+    Ok(tasks)
 }
 
 #[tauri::command]
@@ -714,6 +741,9 @@ fn set_minutes(
     if !(0..=1440).contains(&minutes) {
         return Err("Logged time must be between 0 and 1440 minutes per day".into());
     }
+    if timer::running(connection)?.is_some_and(|timer| timer.repeating_task_id == id) {
+        return Err("Pause the timer before adjusting logged time".into());
+    }
     let (start, days) = schedule_record(connection, id)?;
     let date = local_day(connection, timestamp)?;
     if date > local_day(connection, now)? {
@@ -730,29 +760,14 @@ fn set_minutes(
         None => false,
     };
     if !scheduled {
-        let existing: i64 = connection.query_row(
-            "select minutes from repeating_task_time_entries where repeating_task_id = ?1 and date = ?2",
-            params![id, date], |row| row.get(0),
-        ).optional().map_err(|e| e.to_string())?.unwrap_or(0);
+        let existing = timer::logged_seconds(connection, id, date)?;
         // A pending revision can leave entries on dates which are no longer scheduled.
         // Preserve those entries while allowing their total to be reduced or cleared.
-        if existing == 0 || minutes > existing {
+        if existing == 0 || minutes * 60 > existing {
             return Err("This task has no time goal scheduled for that date".into());
         }
     }
-    if minutes == 0 {
-        connection.execute(
-            "delete from repeating_task_time_entries where repeating_task_id = ?1 and date = ?2",
-            params![id, date],
-        ).map_err(|e| e.to_string())?;
-    } else {
-        connection.execute(
-            "insert into repeating_task_time_entries (repeating_task_id, date, minutes) values (?1, ?2, ?3)
-             on conflict(repeating_task_id, date) do update set minutes = excluded.minutes",
-            params![id, date, minutes],
-        ).map_err(|e| e.to_string())?;
-    }
-    Ok(())
+    timer::write_seconds(connection, id, date, minutes * 60)
 }
 
 #[tauri::command]
@@ -1729,5 +1744,243 @@ mod tests {
         assert!(load_repeating_tasks(&connection).unwrap()[0]
             .time_entries
             .is_empty());
+    }
+
+    fn timed_schedule(
+        connection: &Connection,
+        task_id: i64,
+        name: &str,
+        schedule: RepeatSchedule,
+    ) -> i64 {
+        let mut repeating = self::schedule(connection, name, 1234567);
+        repeating.start_date = date(connection, "2026-10-01");
+        repeating.schedule = Some(RepeatSchedule {
+            duration_minutes: Some(40),
+            ..schedule
+        });
+        insert_repeating_task(connection, task_id, &repeating).unwrap()
+    }
+
+    #[test]
+    fn timer_preserves_subminute_sessions_and_idempotent_retries() {
+        let connection = database();
+        let id = timed_schedule(&connection, 1, "Exercise", RepeatSchedule::default());
+        let now = date(&connection, "2026-10-07 12:00:00");
+        let first = timer::start_at(&connection, id, now).unwrap();
+        assert_eq!(first.timer.unwrap().started_at, now);
+        let retried = timer::start_at(&connection, id, now + 23).unwrap();
+        assert_eq!(retried.timer.unwrap().started_at, now);
+        let paused = timer::pause_at(&connection, id, now + 35).unwrap();
+        assert!(paused.timer.is_none());
+        assert_eq!(paused.tasks[0].time_entries[0].seconds, 35);
+        assert_eq!(paused.tasks[0].time_entries[0].minutes, 0);
+        timer::start_at(&connection, id, now + 55).unwrap();
+        let paused = timer::pause_at(&connection, id, now + 80).unwrap();
+        assert_eq!(paused.tasks[0].time_entries[0].seconds, 60);
+        timer::pause_at(&connection, id, now + 80).unwrap();
+        migrate_repeating_tasks(&connection).unwrap();
+        let entry = load_repeating_tasks(&connection)
+            .unwrap()
+            .remove(0)
+            .time_entries
+            .remove(0);
+        assert_eq!(entry.seconds, 60);
+        assert_eq!(entry.minutes, 1);
+        assert!(load_repeating_tasks(&connection).unwrap()[0]
+            .completion_counts
+            .is_empty());
+    }
+
+    #[test]
+    fn switching_timers_saves_old_time_and_stale_pause_does_not_stop_new_timer() {
+        let connection = database();
+        let first = timed_schedule(&connection, 1, "Exercise", RepeatSchedule::default());
+        let second = timed_schedule(&connection, 2, "Read", RepeatSchedule::default());
+        let now = date(&connection, "2026-10-07 12:00:00");
+        timer::start_at(&connection, first, now).unwrap();
+        assert!(timer::start_at(&connection, 9999, now + 15).is_err());
+        assert_eq!(
+            timer::running(&connection)
+                .unwrap()
+                .unwrap()
+                .repeating_task_id,
+            first
+        );
+        timer::start_at(&connection, second, now + 30).unwrap();
+        let state = timer::pause_at(&connection, first, now + 40).unwrap();
+        assert_eq!(state.timer.unwrap().repeating_task_id, second);
+        let date = local_day(&connection, now).unwrap();
+        assert_eq!(timer::logged_seconds(&connection, first, date).unwrap(), 30);
+        assert_eq!(
+            timer::logged_seconds(&connection, second, date).unwrap(),
+            10
+        );
+        timer::state_at(&connection, now + 40).unwrap();
+        assert_eq!(
+            timer::logged_seconds(&connection, second, date).unwrap(),
+            10
+        );
+        timer::pause_at(&connection, second, now + 50).unwrap();
+        assert_eq!(
+            timer::logged_seconds(&connection, second, date).unwrap(),
+            20
+        );
+    }
+
+    #[test]
+    fn timers_split_elapsed_time_at_local_midnight_and_calendar_period_boundaries() {
+        let connection = database();
+        let id = timed_schedule(
+            &connection,
+            1,
+            "Exercise",
+            RepeatSchedule {
+                frequency: RepeatFrequency::Weekly,
+                ..RepeatSchedule::default()
+            },
+        );
+        let start = date(&connection, "2026-10-11 23:59:45");
+        let end = date(&connection, "2026-10-12 00:00:25");
+        timer::start_at(&connection, id, start).unwrap();
+        let state = timer::pause_at(&connection, id, end).unwrap();
+        let entries = &state.tasks[0].time_entries;
+        assert_eq!(entries.len(), 2);
+        assert_eq!(entries[0].date, date(&connection, "2026-10-11"));
+        assert_eq!(entries[0].seconds, 15);
+        assert_eq!(entries[1].date, date(&connection, "2026-10-12"));
+        assert_eq!(entries[1].seconds, 25);
+    }
+
+    #[test]
+    fn timers_stop_at_the_first_unscheduled_day_instead_of_skipping_rest_days() {
+        let connection = database();
+        let id = timed_schedule(
+            &connection,
+            1,
+            "Exercise",
+            RepeatSchedule {
+                frequency: RepeatFrequency::Weekdays,
+                days: vec![5, 7],
+                ..RepeatSchedule::default()
+            },
+        );
+        let start = date(&connection, "2026-10-09 23:59:30");
+        timer::start_at(&connection, id, start).unwrap();
+        let state = timer::state_at(&connection, date(&connection, "2026-10-11 12:00:00")).unwrap();
+        assert!(state.timer.is_none());
+        assert_eq!(state.tasks[0].time_entries.len(), 1);
+        assert_eq!(state.tasks[0].time_entries[0].seconds, 30);
+        assert!(
+            timer::start_at(&connection, id, date(&connection, "2026-10-10 12:00:00")).is_err()
+        );
+    }
+
+    #[test]
+    fn timers_follow_schedule_revisions_and_reject_manual_overwrites_while_running() {
+        let connection = database();
+        let id = timed_schedule(&connection, 1, "Exercise", RepeatSchedule::default());
+        let start = date(&connection, "2026-10-07 23:59:40");
+        timer::start_at(&connection, id, start).unwrap();
+        assert!(set_minutes(&connection, id, start, 45, start).is_err());
+        update_schedule(&connection, id, &RepeatSchedule::default(), start).unwrap();
+        let state = timer::state_at(&connection, date(&connection, "2026-10-08 00:00:20")).unwrap();
+        assert!(state.timer.is_none());
+        assert_eq!(state.tasks[0].time_entries[0].seconds, 20);
+        set_minutes(&connection, id, start, 1, date(&connection, "2026-10-08")).unwrap();
+        assert_eq!(
+            timer::logged_seconds(&connection, id, local_day(&connection, start).unwrap()).unwrap(),
+            60
+        );
+        set_minutes(&connection, id, start, 0, date(&connection, "2026-10-08")).unwrap();
+        migrate_repeating_tasks(&connection).unwrap();
+        assert!(load_repeating_tasks(&connection).unwrap()[0]
+            .time_entries
+            .is_empty());
+    }
+
+    #[test]
+    fn persisted_timers_recover_after_reopening_the_database() {
+        let connection = database();
+        let id = timed_schedule(&connection, 1, "Exercise", RepeatSchedule::default());
+        let now = date(&connection, "2026-10-07 12:00:00");
+        timer::start_at(&connection, id, now).unwrap();
+        timer::state_at(&connection, now + 12).unwrap();
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let path =
+            std::env::temp_dir().join(format!("corinthia-timer-{}-{nonce}.db", std::process::id()));
+        connection
+            .execute("vacuum into ?1", [path.to_str().unwrap()])
+            .unwrap();
+        {
+            let reopened = Connection::open(&path).unwrap();
+            reopened.execute("pragma foreign_keys = on", []).unwrap();
+            migrate_repeating_tasks(&reopened).unwrap();
+            let state = timer::state_at(&reopened, now + 95).unwrap();
+            assert_eq!(state.timer.unwrap().started_at, now);
+            assert_eq!(state.tasks[0].time_entries[0].seconds, 95);
+            let again = timer::state_at(&reopened, now + 95).unwrap();
+            assert_eq!(again.tasks[0].time_entries[0].seconds, 95);
+        }
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn backwards_clock_and_deleted_tasks_cannot_duplicate_or_recreate_time() {
+        let connection = database();
+        let id = timed_schedule(&connection, 1, "Exercise", RepeatSchedule::default());
+        let now = date(&connection, "2026-10-07 12:00:00");
+        timer::start_at(&connection, id, now).unwrap();
+        timer::state_at(&connection, now + 60).unwrap();
+        let backwards = timer::state_at(&connection, now + 30).unwrap();
+        assert_eq!(backwards.timer.unwrap().checkpoint_at, now + 60);
+        assert_eq!(backwards.tasks[0].time_entries[0].seconds, 60);
+        let forward = timer::state_at(&connection, now + 75).unwrap();
+        assert_eq!(forward.tasks[0].time_entries[0].seconds, 75);
+        connection
+            .execute("delete from tasks where id = 1", [])
+            .unwrap();
+        let deleted = timer::state_at(&connection, now + 90).unwrap();
+        assert!(deleted.timer.is_none());
+        assert!(deleted.tasks.is_empty());
+        assert_eq!(
+            connection
+                .query_row(
+                    "select count(*) from repeating_task_time_seconds",
+                    [],
+                    |row| row.get::<_, i64>(0)
+                )
+                .unwrap(),
+            0
+        );
+        assert_eq!(
+            connection
+                .query_row(
+                    "select count(*) from repeating_task_running_timer",
+                    [],
+                    |row| row.get::<_, i64>(0)
+                )
+                .unwrap(),
+            0
+        );
+    }
+
+    #[test]
+    fn a_full_calendar_day_continues_into_the_next_scheduled_day_but_capped_days_cannot_restart() {
+        let connection = database();
+        let id = timed_schedule(&connection, 1, "Exercise", RepeatSchedule::default());
+        let start = date(&connection, "2026-10-07 00:00:00");
+        let next = date(&connection, "2026-10-08 00:00:25");
+        timer::start_at(&connection, id, start).unwrap();
+        let state = timer::state_at(&connection, next).unwrap();
+        assert!(state.timer.is_some());
+        assert_eq!(state.tasks[0].time_entries[0].seconds, 86400);
+        assert_eq!(state.tasks[0].time_entries[1].seconds, 25);
+        timer::pause_at(&connection, id, next).unwrap();
+        set_minutes(&connection, id, next, 1440, next).unwrap();
+        assert!(timer::start_at(&connection, id, next).is_err());
+        assert!(timer::running(&connection).unwrap().is_none());
     }
 }

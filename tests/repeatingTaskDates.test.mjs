@@ -12,7 +12,8 @@ const {
   addCalendarDays, canNavigateWeek, dateInputValue, formatWeekDate,
   completionCount, isScheduled, localDay, mondayOfWeek, newRepeatingTaskDraft, parseDateInput,
   periodProgress, repeatingDayState, repeatingScheduleLabel, repeatingTaskDraft, repeatingTaskPayload,
-  scheduleForDate, taskSchedule, validateRepeatSchedule, weekdayNumber, formatMinutes, timeMinutes, timeProgress
+  scheduleForDate, taskSchedule, validateRepeatSchedule, weekdayNumber, formatMinutes, formatElapsed, timeMinutes, timeProgress,
+  isPeriodTimeSchedule, timePeriodHistory, timePeriodLabel, timerProgress
 } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString("base64")}`);
 
 // Exercise calendar arithmetic across DST, including 23- and 25-hour days.
@@ -451,4 +452,151 @@ test("duration labels cover all recurrence types without check-in text", () => {
   assert.equal(repeatingScheduleLabel(schedule({ durationMinutes: 600, frequency: "monthly", interval: 3 })), "10h a month · every 3 months");
   assert.equal(repeatingScheduleLabel(schedule({ durationMinutes: 40, frequency: "month_dates", monthDays: [1, 32] })), "40m a day · 1, last of each month");
   assert.equal(repeatingScheduleLabel(schedule({ durationMinutes: 80, frequency: "interval", interval: 3 })), "1h 20m every 3 days");
+});
+
+test("timer seconds preserve partial minutes and require the full daily goal", () => {
+  const date = day("2026-10-05");
+  const timed = recurring({ durationMinutes: 1 }, { timeEntries: [{ date, minutes: 0, seconds: 35 }] });
+  assert.equal(timeMinutes(timed, date), 35 / 60);
+  assert.equal(timeProgress(timed, date).done, 35 / 60);
+  assert.equal(timeProgress(timed, date).complete, false);
+  assert.equal(repeatingDayState(timed, date, date), "partial");
+  timed.timeEntries[0].seconds = 59;
+  assert.equal(timeProgress(timed, date).complete, false);
+  timed.timeEntries[0].seconds = 60;
+  assert.equal(timeProgress(timed, date).done, 1);
+  assert.equal(repeatingDayState(timed, date, date), "completed");
+});
+
+test("weekly timer totals add integer seconds without losing a goal boundary to rounding", () => {
+  const date = day("2026-10-05");
+  const timed = recurring({ frequency: "weekly", durationMinutes: 1 }, { timeEntries: [
+    { date, minutes: 0, seconds: 11 },
+    { date: addCalendarDays(date, 1), minutes: 0, seconds: 11 },
+    { date: addCalendarDays(date, 2), minutes: 0, seconds: 11 },
+    { date: addCalendarDays(date, 3), minutes: 0, seconds: 11 },
+    { date: addCalendarDays(date, 4), minutes: 0, seconds: 15 }
+  ] });
+  assert.equal(timeProgress(timed, date).done, 59 / 60);
+  assert.equal(timeProgress(timed, date).complete, false);
+  timed.timeEntries.push({ date: addCalendarDays(date, 5), minutes: 0, seconds: 1 });
+  assert.equal(timeProgress(timed, date).done, 1);
+  assert.equal(timeProgress(timed, date).complete, true);
+  assert.equal(timeProgress(timed, addCalendarDays(date, 7)).done, 0);
+});
+
+test("exact timer entries normalize duplicate dates and preserve legacy minute fallback", () => {
+  const date = day("2026-10-05");
+  const timed = recurring({ durationMinutes: 40 }, { timeEntries: [
+    { date, minutes: 1, seconds: 65 },
+    { date: date + 3600, minutes: 1, seconds: 90 }
+  ] });
+  assert.equal(timeMinutes(timed, date), 1.5);
+  assert.equal(timeMinutes({ ...timed, timeEntries: [{ date, minutes: 3.9 }] }, date), 3);
+  assert.equal(timeMinutes({ ...timed, timeEntries: [{ date, minutes: NaN, seconds: 10 }] }, date), 10 / 60);
+  for (const seconds of [-1, .5, NaN, Infinity, Number.MAX_SAFE_INTEGER + 1]) {
+    assert.equal(timeMinutes({ ...timed, timeEntries: [{ date, minutes: 3.9, seconds }] }, date), 3);
+  }
+  assert.equal(timeMinutes({ ...timed, timeEntries: [{ date, minutes: 5, seconds: 0 }] }, date), 0);
+});
+
+test("elapsed timers show hours minutes and seconds with safe invalid fallbacks", () => {
+  assert.equal(formatElapsed(0), "00:00:00");
+  assert.equal(formatElapsed(7), "00:00:07");
+  assert.equal(formatElapsed(59.9), "00:00:59");
+  assert.equal(formatElapsed(60), "00:01:00");
+  assert.equal(formatElapsed(4984), "01:23:04");
+  assert.equal(formatElapsed(100 * 3600), "100:00:00");
+  for (const seconds of [-1, NaN, Infinity, -Infinity]) assert.equal(formatElapsed(seconds), "00:00:00");
+});
+
+test("only weekly and monthly time goals use period progress views", () => {
+  assert.equal(isPeriodTimeSchedule(schedule({ frequency: "weekly", durationMinutes: 360 })), true);
+  assert.equal(isPeriodTimeSchedule(schedule({ frequency: "monthly", durationMinutes: 600 })), true);
+  for (const value of [null, undefined, schedule({ frequency: "weekly" }), schedule({ durationMinutes: 40 }),
+    schedule({ frequency: "weekdays", durationMinutes: 40 })]) assert.equal(isPeriodTimeSchedule(value), false);
+});
+
+test("weekly period history skips inactive intervals and stays local across year and DST boundaries", () => {
+  const alternating = recurring({ frequency: "weekly", durationMinutes: 360, interval: 2 }, {
+    startDate: day("2026-12-30")
+  });
+  assert.deepEqual(timePeriodHistory(alternating, day("2027-01-20")), [
+    { date: day("2027-01-03"), start: day("2026-12-30"), end: day("2027-01-03"), frequency: "weekly" },
+    { date: day("2027-01-17"), start: day("2027-01-11"), end: day("2027-01-17"), frequency: "weekly" }
+  ]);
+  const daylight = recurring({ frequency: "weekly", durationMinutes: 360 }, { startDate: day("2026-03-02") });
+  const periods = timePeriodHistory(daylight, day("2026-03-10"));
+  assert.equal(periods.length, 2);
+  assert.deepEqual(periods[1], { date: day("2026-03-10"), start: day("2026-03-09"), end: day("2026-03-15"), frequency: "weekly" });
+  for (const period of periods) {
+    assert.equal(new Date(period.start * 1000).getHours(), 0);
+    assert.equal(new Date(period.end * 1000).getHours(), 0);
+  }
+});
+
+test("monthly period history advances by calendar months including leap February", () => {
+  const monthly = recurring({ frequency: "monthly", durationMinutes: 600 }, { startDate: day("2024-01-31") });
+  assert.deepEqual(timePeriodHistory(monthly, day("2024-04-15")), [
+    { date: day("2024-01-31"), start: day("2024-01-31"), end: day("2024-01-31"), frequency: "monthly" },
+    { date: day("2024-02-29"), start: day("2024-02-01"), end: day("2024-02-29"), frequency: "monthly" },
+    { date: day("2024-03-31"), start: day("2024-03-01"), end: day("2024-03-31"), frequency: "monthly" },
+    { date: day("2024-04-15"), start: day("2024-04-01"), end: day("2024-04-30"), frequency: "monthly" }
+  ]);
+  assert.equal(timePeriodHistory(recurring({ durationMinutes: 40 }), day("2026-10-20")).length, 0);
+  assert.equal(timePeriodHistory(recurring({ frequency: "weekly", durationMinutes: 360 }, {
+    startDate: day("2026-11-01")
+  }), day("2026-10-20")).length, 0);
+});
+
+test("period history retains clipped goals through measurement and period revisions", () => {
+  const revised = recurring({}, { startDate: day("2026-10-01"), scheduleVersions: [
+    { from: day("2026-10-01"), schedule: schedule() },
+    { from: day("2026-10-05"), schedule: schedule({ frequency: "weekly", durationMinutes: 360 }) },
+    { from: day("2026-10-08"), schedule: schedule({ frequency: "weekly", durationMinutes: 120 }) },
+    { from: day("2026-10-12"), schedule: schedule({ frequency: "monthly", durationMinutes: 600 }) },
+    { from: day("2026-11-10"), schedule: schedule() },
+    { from: day("2026-12-01"), schedule: schedule({ frequency: "monthly", durationMinutes: 900 }) }
+  ] });
+  const periods = timePeriodHistory(revised, day("2026-11-12"));
+  assert.deepEqual(periods, [
+    { date: day("2026-10-07"), start: day("2026-10-05"), end: day("2026-10-07"), frequency: "weekly" },
+    { date: day("2026-10-11"), start: day("2026-10-08"), end: day("2026-10-11"), frequency: "weekly" },
+    { date: day("2026-10-31"), start: day("2026-10-12"), end: day("2026-10-31"), frequency: "monthly" },
+    { date: day("2026-11-09"), start: day("2026-11-01"), end: day("2026-11-09"), frequency: "monthly" }
+  ]);
+  assert.deepEqual(periods.map(period => timeProgress(revised, period.date).target), [360, 120, 600, 600]);
+});
+
+test("period labels name whole months and distinguish clipped and cross-year periods", () => {
+  assert.equal(timePeriodLabel(day("2026-11-09"), day("2026-11-15"), "weekly"), "9–15 Nov 2026");
+  assert.equal(timePeriodLabel(day("2026-11-30"), day("2026-12-06"), "weekly"), "30 Nov – 6 Dec 2026");
+  assert.equal(timePeriodLabel(day("2026-12-28"), day("2027-01-03"), "weekly"), "28 Dec 2026 – 3 Jan 2027");
+  assert.equal(timePeriodLabel(day("2026-11-01"), day("2026-11-30"), "monthly"), "November 2026");
+  assert.equal(timePeriodLabel(day("2024-02-01"), day("2024-02-29"), "monthly"), "February 2024");
+  assert.equal(timePeriodLabel(day("2026-11-12"), day("2026-11-30"), "monthly"), "12–30 Nov 2026");
+  assert.equal(timePeriodLabel(day("2026-11-12"), day("2026-11-12"), "weekly"), "12 Nov 2026");
+});
+
+test("timer progress reads cumulative period seconds across days and resumes", () => {
+  const weekly = recurring({ frequency: "weekly", durationMinutes: 360 }, { timeEntries: [
+    { date: day("2026-10-05"), minutes: 120 },
+    { date: day("2026-10-07"), minutes: 0, seconds: 43 }
+  ] });
+  const expected = { seconds: 7243, targetSeconds: 21600, period: "week" };
+  assert.deepEqual(timerProgress(weekly, day("2026-10-07")), expected);
+  assert.deepEqual(timerProgress(weekly, day("2026-10-08")), expected);
+  weekly.timeEntries[1].seconds += 8;
+  assert.equal(timerProgress(weekly, day("2026-10-08")).seconds, 7251);
+  assert.deepEqual(timerProgress(weekly, day("2026-10-12")), { seconds: 0, targetSeconds: 21600, period: "week" });
+  const monthly = recurring({ frequency: "monthly", durationMinutes: 600 }, {
+    startDate: day("2026-10-01"), timeEntries: weekly.timeEntries
+  });
+  assert.deepEqual(timerProgress(monthly, day("2026-10-31")), { seconds: 7251, targetSeconds: 36000, period: "month" });
+  assert.deepEqual(timerProgress(monthly, day("2026-11-01")), { seconds: 0, targetSeconds: 36000, period: "month" });
+  const daily = recurring({ frequency: "weekdays", days: [1], durationMinutes: 40 }, {
+    timeEntries: [{ date: day("2026-10-05"), minutes: 0, seconds: 123 }]
+  });
+  assert.deepEqual(timerProgress(daily, day("2026-10-05")), { seconds: 123, targetSeconds: 2400, period: "day" });
+  assert.deepEqual(timerProgress(daily, day("2026-10-06")), { seconds: 0, targetSeconds: null, period: "day" });
 });

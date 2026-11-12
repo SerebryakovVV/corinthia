@@ -15,7 +15,16 @@
           timeEntries: [{ date: addCalendarDays(monday, -3), minutes: 40 }] },
         { id: 2, taskId: 2, name: "Make time to read", startDate: addCalendarDays(monday, -28), days: 1234567,
           schedule: { ...base, frequency: "weekly", durationMinutes: 360 }, completedDates: [],
-          timeEntries: [{ date: today, minutes: 150 }] }
+          timeEntries: today > monday
+            ? [{ date: addCalendarDays(today, -1), minutes: 90 }, { date: today, minutes: 60, seconds: 3617 }]
+            : [{ date: today, minutes: 150, seconds: 9017 }] },
+        { id: 3, taskId: 10, name: "Creative practice", startDate: addCalendarDays(today, -100), days: 1234567,
+          schedule: { ...base, frequency: "monthly", durationMinutes: 1200 }, completedDates: [],
+          timeEntries: [
+            { date: addCalendarDays(today, -32), minutes: 240 },
+            { date: addCalendarDays(today, -3), minutes: 180 },
+            { date: today, minutes: 120, seconds: 7223 }
+          ] }
       ] });
     </script>
   </body>

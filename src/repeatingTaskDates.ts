@@ -20,7 +20,7 @@ export type RepeatingTask = {
   schedule?: RepeatSchedule,
   scheduleVersions?: { from: number, schedule: RepeatSchedule }[],
   completionCounts?: { date: number, count: number }[],
-  timeEntries?: { date: number, minutes: number }[]
+  timeEntries?: { date: number, minutes: number, seconds?: number }[]
 }
 
 type ScheduleTask = Pick<RepeatingTask, "startDate" | "days"> & Partial<Pick<RepeatingTask,
@@ -202,8 +202,9 @@ export function completionCount(task: ScheduleTask, timestamp: number): number {
 export function timeMinutes(task: ScheduleTask, timestamp: number): number {
   const date = localDay(timestamp)
   const minutes = (task.timeEntries ?? [])
-    .filter(entry => localDay(entry.date) === date && Number.isFinite(entry.minutes))
-    .map(entry => Math.floor(entry.minutes))
+    .filter(entry => localDay(entry.date) === date)
+    .map(entry => entry.seconds !== undefined && Number.isSafeInteger(entry.seconds) && entry.seconds >= 0
+      ? entry.seconds / 60 : Number.isFinite(entry.minutes) ? Math.floor(entry.minutes) : 0)
   return Math.max(0, ...minutes)
 }
 
@@ -270,11 +271,76 @@ export function timeProgress(task: ScheduleTask, timestamp: number): RepeatPerio
   const nextRevision = versions(task).find(revision => revision.from > date)
   const naturalEnd = weekly ? addCalendarDays(mondayOfWeek(date), 6) : monthEnd(date)
   const end = nextRevision ? Math.min(naturalEnd, addCalendarDays(nextRevision.from, -1)) : naturalEnd
-  let done = 0
+  let doneSeconds = 0
   for (let cursor = start; cursor <= end; cursor = addCalendarDays(cursor, 1)) {
-    if (isScheduled(task, cursor)) done += timeMinutes(task, cursor)
+    if (isScheduled(task, cursor)) doneSeconds += Math.round(timeMinutes(task, cursor) * 60)
   }
+  const done = doneSeconds / 60
   return { done, target, start, end, complete: done >= target }
+}
+
+export function isPeriodTimeSchedule(schedule: RepeatSchedule | null | undefined): schedule is RepeatSchedule & {
+  frequency: "weekly" | "monthly", durationMinutes: number
+} {
+  return schedule?.durationMinutes !== undefined && (schedule.frequency === "weekly" || schedule.frequency === "monthly")
+}
+
+export type TimePeriodHistoryEntry = { date: number, start: number, end: number, frequency: "weekly" | "monthly" }
+
+// Navigate the schedule's actual periods, rather than assuming that a month can
+// be represented by one of its weeks. Revisions retain their own historical goal.
+export function timePeriodHistory(task: ScheduleTask, timestamp: number): TimePeriodHistoryEntry[] {
+  const today = localDay(timestamp)
+  const history = versions(task)
+  // History navigation only needs boundaries, not totals for every past period.
+  const calendarTask = { ...task, timeEntries: [] }
+  const periods: TimePeriodHistoryEntry[] = []
+  let cursor = localDay(task.startDate)
+  while (cursor <= today) {
+    const schedule = scheduleForDate(task, cursor)
+    const nextRevision = history.find(version => version.from > cursor)?.from
+    if (!isPeriodTimeSchedule(schedule)) {
+      if (nextRevision === undefined) break
+      cursor = nextRevision
+      continue
+    }
+    const progress = timeProgress(calendarTask, cursor)
+    if (progress) periods.push({ date: Math.min(progress.end, today), start: progress.start, end: progress.end,
+      frequency: schedule.frequency })
+    const end = progress?.end ?? (schedule.frequency === "weekly"
+      ? addCalendarDays(mondayOfWeek(cursor), 6) : monthEnd(cursor))
+    cursor = Math.min(addCalendarDays(end, 1), nextRevision ?? Infinity)
+  }
+  return periods
+}
+
+export function timePeriodLabel(start: number, end: number, frequency: "weekly" | "monthly"): string {
+  const first = new Date(start * 1000)
+  const last = new Date(end * 1000)
+  if (frequency === "monthly" && localDay(start) === monthStart(start) && localDay(end) === monthEnd(start)) {
+    return first.toLocaleDateString("en-GB", { month: "long", year: "numeric" })
+  }
+  const shortMonth = (date: Date) => date.toLocaleDateString("en-GB", { month: "short" })
+  const fullDate = (date: Date) => `${date.getDate()} ${shortMonth(date)} ${date.getFullYear()}`
+  if (localDay(start) === localDay(end)) return fullDate(first)
+  if (first.getFullYear() !== last.getFullYear()) return `${fullDate(first)} – ${fullDate(last)}`
+  if (first.getMonth() !== last.getMonth()) return `${first.getDate()} ${shortMonth(first)} – ${fullDate(last)}`
+  return `${first.getDate()}–${last.getDate()} ${shortMonth(last)} ${last.getFullYear()}`
+}
+
+// The task control and floating timer use the same cumulative total. A new
+// session changes the running clock, never the amount already logged this period.
+export function timerProgress(task: ScheduleTask, timestamp: number): {
+  seconds: number, targetSeconds: number | null, period: "day" | "week" | "month"
+} {
+  const progress = timeProgress(task, timestamp)
+  const schedule = scheduleForDate(task, timestamp)
+  return {
+    seconds: Math.round((progress?.done ?? timeMinutes(task, timestamp)) * 60),
+    targetSeconds: progress ? Math.round(progress.target * 60) : null,
+    period: progress && schedule?.frequency === "weekly" ? "week"
+      : progress && schedule?.frequency === "monthly" ? "month" : "day"
+  }
 }
 
 export function repeatingDayState(
@@ -344,6 +410,12 @@ export function formatMinutes(minutes: number): string {
   const hours = Math.floor(total / 60)
   const remainder = total % 60
   return hours > 0 ? `${hours}h${remainder > 0 ? ` ${remainder}m` : ""}` : `${remainder}m`
+}
+
+export function formatElapsed(seconds: number): string {
+  const total = Number.isFinite(seconds) ? Math.min(Number.MAX_SAFE_INTEGER, Math.max(0, Math.floor(seconds))) : 0
+  return [Math.floor(total / 3600), Math.floor(total / 60) % 60, total % 60]
+    .map(value => String(value).padStart(2, "0")).join(":")
 }
 
 export function canNavigateWeek(week: number, direction: -1 | 1, startDate: number, today: number): boolean {

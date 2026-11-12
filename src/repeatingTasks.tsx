@@ -3,10 +3,12 @@ import { Check, ChevronLeft, ChevronRight } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import {
   addCalendarDays, canNavigateWeek, completionCount, formatWeekDate,
-  formatMinutes, isScheduled, localDay, mondayOfWeek, periodProgress, RepeatingTask,
+  formatMinutes, isPeriodTimeSchedule, isScheduled, localDay, mondayOfWeek, periodProgress, RepeatingTask,
   repeatingDayState, repeatingScheduleLabel, scheduleForDate, taskSchedule, timeMinutes, weekdays
 } from "./repeatingTaskDates";
 import { RepeatingTimeEditor, RepeatingTimeProgress } from "./repeatingTimeProgress";
+import { useRepeatingTimerStore, useTimerTask } from "./repeatingTimerStore";
+import { RepeatingPeriodHistoryDetail, RepeatingPeriodTaskHistory } from "./repeatingPeriodHistory";
 import { monthDays, shiftMonth, startOfMonth } from "./deadlineDates";
 import { useMainStore } from "./store";
 import { useTaskSelection } from "./useTaskSelection";
@@ -130,7 +132,8 @@ function withCount(task: RepeatingTask, date: number, count: number): RepeatingT
 }
 
 function useCompletion(task: RepeatingTask, onChanged?: (task: RepeatingTask) => void, onSavingChange?: (saving: boolean) => void) {
-  const [current, setCurrent] = useState(task)
+  const [savedTask, setCurrent] = useState(task)
+  const current = useTimerTask(savedTask)
   const [isSaving, setIsSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const saving = useRef(false)
@@ -149,6 +152,7 @@ function useCompletion(task: RepeatingTask, onChanged?: (task: RepeatingTask) =>
         repeatingTaskId: current.id, date, ...(time ? { minutes: value } : { count: value })
       })
       const updated = time ? withMinutes(current, date, value) : withCount(current, date, value)
+      if (time) useRepeatingTimerStore.getState().updateTask(updated)
       if (mounted.current) setCurrent(updated)
       onChanged?.(updated)
     } catch (e) {
@@ -165,6 +169,16 @@ function useCompletion(task: RepeatingTask, onChanged?: (task: RepeatingTask) =>
 }
 
 export function RepeatingTaskHistory({ task, today, onChanged, disabled = false, onSavingChange }: {
+  task: RepeatingTask, today: number, onChanged?: (schedule: RepeatingTask) => void,
+  disabled?: boolean, onSavingChange?: (saving: boolean) => void
+}) {
+  if (isPeriodTimeSchedule(scheduleForDate(task, today) ?? taskSchedule(task))) {
+    return <RepeatingPeriodTaskHistory task={task} today={today} disabled={disabled} />
+  }
+  return <RepeatingDailyTaskHistory task={task} today={today} onChanged={onChanged} disabled={disabled} onSavingChange={onSavingChange} />
+}
+
+function RepeatingDailyTaskHistory({ task, today, onChanged, disabled = false, onSavingChange }: {
   task: RepeatingTask, today: number, onChanged?: (schedule: RepeatingTask) => void,
   disabled?: boolean, onSavingChange?: (saving: boolean) => void
 }) {
@@ -227,7 +241,7 @@ export function RepeatingTaskHistory({ task, today, onChanged, disabled = false,
     </div>
     {timeGoal && <>
       <RepeatingTimeProgress task={current} date={selectedDate} />
-      {canLogTime && <RepeatingTimeEditor key={`${selectedDate}-${timeMinutes(current, selectedDate)}`} task={current} date={selectedDate} disabled={busy} onSave={saveMinutes} />}
+      {canLogTime && <RepeatingTimeEditor key={`${current.id}-${selectedDate}`} task={current} date={selectedDate} disabled={busy} onSave={saveMinutes} />}
     </>}
     {progress && <p className="repeatPeriodProgress">{progress.done} / {progress.target} days this {scheduleForDate(current, week === currentWeek ? today : week)?.frequency === "weekly" ? "week" : "month"}</p>}
     {error && <div className="sidebarMessage isError" role="alert">{error}</div>}
@@ -235,6 +249,15 @@ export function RepeatingTaskHistory({ task, today, onChanged, disabled = false,
 }
 
 function RepeatingHistoryDetail({ task, today, onChanged }: {
+  task: RepeatingTask, today: number, onChanged: (task: RepeatingTask) => void
+}) {
+  if (isPeriodTimeSchedule(scheduleForDate(task, today) ?? taskSchedule(task))) {
+    return <RepeatingPeriodHistoryDetail task={task} today={today} />
+  }
+  return <RepeatingDailyHistoryDetail task={task} today={today} onChanged={onChanged} />
+}
+
+function RepeatingDailyHistoryDetail({ task, today, onChanged }: {
   task: RepeatingTask, today: number, onChanged: (task: RepeatingTask) => void
 }) {
   const [month, setMonth] = useState(() => startOfMonth(today))
@@ -298,7 +321,7 @@ function RepeatingHistoryDetail({ task, today, onChanged }: {
       {editable ? <>
         {timeGoal ? <>
           <RepeatingTimeProgress task={current} date={selectedDate} />
-          <RepeatingTimeEditor key={`${selectedDate}-${timeMinutes(current, selectedDate)}`} task={current} date={selectedDate} disabled={isSaving} onSave={saveMinutes} />
+          <RepeatingTimeEditor key={`${current.id}-${selectedDate}`} task={current} date={selectedDate} disabled={isSaving} onSave={saveMinutes} />
         </> : target === 1 ? <button type="button" className={`taskButton${count > 0 ? "" : " isPrimary"}`} disabled={isSaving}
           onClick={() => { void save(selectedDate, count > 0 ? 0 : 1) }}>{count > 0 ? "Undo completion" : "Mark complete"}</button>
           : <div className="repeatCountControl">
